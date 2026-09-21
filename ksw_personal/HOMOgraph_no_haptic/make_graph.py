@@ -13,6 +13,8 @@ to the single metal atom.  An eta-n ligand therefore creates n metal-ligand
 edges.  Only atomic numbers are used as node input features.
 """
 
+
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -33,7 +35,7 @@ METAL_ATOMIC_NUMBERS = frozenset(
     {
         3, 4, 11, 12, 13, 19, 20,
         *range(21, 32),
-        37, 38, *range(39, 51),
+        37, 38, *range(39, 52),
         55, 56, *range(57, 85),
         87, 88, *range(89, 113),
     }
@@ -57,10 +59,25 @@ def _normalise_metal_smiles(value: object) -> str:
 
 
 def atom_symbol_HNums(atom):
+    # 1. 원자 심볼 원-핫 인코딩
+    symbol_encoded = one_of_k_encoding_unk(
+        atom.GetSymbol(),
+        ['C', 'N', 'O', 'S', 'H', 'F', 'Cl', 'Br', 'I', 'Se', 'Te', 'Si', 'P', 'B', 'Sn', 'Ge', 'Ti', 'Zr', 'Hf']
+    )
     
-    return np.array(one_of_k_encoding_unk(atom.GetSymbol(),
-                                      ['C', 'N', 'O','S', 'H', 'F', 'Cl', 'Br', 'I','Se','Te','Si','P','B','Sn','Ge'])+
-                    one_of_k_encoding(atom.GetTotalNumHs(), [0, 1, 2, 3, 4]))
+    # 2. 수소 개수 안전하게 추출하기
+    try:
+        # 전형 원소들은 정상적으로 총 수소 개수를 계산합니다.
+        num_hs = atom.GetTotalNumHs()
+    except Exception:
+        # 전이 금속 등에서 가전자 에러(Valence error)가 나면 
+        # 에러를 내지 않고 안전하게 명시적 수소 수(보통 0)만 가져오거나 0으로 처리합니다.
+        num_hs = atom.GetNumExplicitHs()
+        
+    hs_encoded = one_of_k_encoding(num_hs, [0, 1, 2, 3, 4])
+    
+    return np.array(symbol_encoded + hs_encoded)
+
 
 
 def atom_degree(atom):
@@ -72,7 +89,7 @@ def atom_Aroma(atom):
 
 
 def atom_Hybrid(atom):
-    return np.array(one_of_k_encoding_unk(str(atom.GetHybridization()),['S','SP','SP2','SP3','SP3D','SP3D2'])).astype(int)
+    return np.array(one_of_k_encoding_unk(str(atom.GetHybridization()),['S','SP','SP2','SP3','SP3D','SP3D2','unknown'])).astype(int)
 
 
 def atom_ring(atom):
@@ -129,6 +146,79 @@ def build_haptic_graph(
     metal-ligand coordination edge.
     """
     mol = _parse_unsanitized(str(complex_smiles).strip())
+
+
+
+##############
+
+    # 이미 하나의 연결된 그래프라면 금속 및 '*' 마커를 전혀 검사하지 않고,
+    # SMILES에 명시된 원자와 결합을 그대로 PyG 그래프로 변환한다.
+    if "." not in complex_smiles and "*" not in complex_smiles:
+        num_atoms = mol.GetNumAtoms()
+
+        atomic_numbers = torch.tensor(
+            [atom.GetAtomicNum() for atom in mol.GetAtoms()],
+            dtype=torch.long,
+        )
+
+        directed_edges: dict[tuple[int, int], tuple[float, int]] = {}
+
+        for bond in mol.GetBonds():
+            begin = bond.GetBeginAtomIdx()
+            end = bond.GetEndAtomIdx()
+            bond_order = float(bond.GetBondTypeAsDouble())
+
+            # 연결된 그래프에서는 모든 기존 결합을 일반 결합으로 취급한다.
+            directed_edges[(begin, end)] = (bond_order, 0)
+            directed_edges[(end, begin)] = (bond_order, 0)
+
+        sorted_edges = sorted(directed_edges)
+
+        if sorted_edges:
+            edge_index = (
+                torch.tensor(sorted_edges, dtype=torch.long)
+                .t()
+                .contiguous()
+            )
+            edge_attr = torch.tensor(
+                [directed_edges[edge] for edge in sorted_edges],
+                dtype=torch.float,
+            )
+            edge_type = torch.zeros(
+                len(sorted_edges),
+                dtype=torch.long,
+            )
+        else:
+            edge_index = torch.empty((2, 0), dtype=torch.long)
+            edge_attr = torch.empty((0, 2), dtype=torch.float)
+            edge_type = torch.empty((0,), dtype=torch.long)
+
+        if full_node_features:
+            atom_feature = torch.tensor(
+                make_node_feature(mol),
+                dtype=torch.float,
+            )
+        else:
+            atom_feature = atomic_numbers.view(-1, 1).to(dtype=torch.float)
+
+        # 이 분기에서는 binding/metal 개념을 사용하지 않는다.
+        binding_mask = torch.zeros(num_atoms, dtype=torch.bool)
+        metal_mask = torch.zeros(num_atoms, dtype=torch.bool)
+
+        return Data(
+            x=atom_feature,
+            z=atomic_numbers,
+            edge_index=edge_index,
+            edge_attr=edge_attr,
+            edge_type=edge_type,
+            binding_mask=binding_mask,
+            metal_mask=metal_mask,
+            num_binding_atoms=torch.tensor([0], dtype=torch.long),
+            num_dummy_markers=torch.tensor([0], dtype=torch.long),
+        )
+
+    
+########################
 
     metal_old_indices = [
         atom.GetIdx()

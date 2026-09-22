@@ -57,7 +57,7 @@ class HapticAllConnectedGCN(nn.Module):
 
     def __init__(
         self,
-        output_dim: int = 2,
+        output_dim: int = 1,
         hidden_dim: int = 128,
         num_layers: int = 6,
         dropout: float = 0.5,

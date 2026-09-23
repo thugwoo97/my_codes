@@ -169,6 +169,7 @@ def build_haptic_graph(
             [atom.GetAtomicNum() for atom in mol.GetAtoms()],
             dtype=torch.long,
         )
+        metal_idx_set = {atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() in METAL_ATOMIC_NUMBERS}
 
         directed_edges: dict[tuple[int, int], tuple[float, int]] = {}
 
@@ -177,9 +178,9 @@ def build_haptic_graph(
             end = bond.GetEndAtomIdx()
             bond_order = float(bond.GetBondTypeAsDouble())
 
-            # 연결된 그래프에서는 모든 기존 결합을 일반 결합으로 취급한다.
-            directed_edges[(begin, end)] = (bond_order, 0)
-            directed_edges[(end, begin)] = (bond_order, 0)
+            is_metal_ligand_bond = int((begin in metal_idx_set) or (end in metal_idx_set))
+            directed_edges[(begin, end)] = (bond_order, is_metal_ligand_bond)
+            directed_edges[(end, begin)] = (bond_order, is_metal_ligand_bond)
 
         sorted_edges = sorted(directed_edges)
 
@@ -193,10 +194,9 @@ def build_haptic_graph(
                 [directed_edges[edge] for edge in sorted_edges],
                 dtype=torch.float,
             )
-            edge_type = torch.zeros(
-                len(sorted_edges),
-                dtype=torch.long,
-            )
+
+            edge_type = edge_attr[:, 1].to(dtype=torch.long)
+
         else:
             edge_index = torch.empty((2, 0), dtype=torch.long)
             edge_attr = torch.empty((0, 2), dtype=torch.float)
@@ -239,7 +239,7 @@ def build_haptic_graph(
             "Each sample must contain exactly one metal atom; "
             f"found {len(metal_old_indices)} in {complex_smiles!r}."
         )
-    metal_old_idx = metal_old_indices[0]
+    metal_old_idx = metal_old_indices[0] #단핵체 (금속 1개)
 
     binding_old_indices: set[int] = set()
     dummy_count = 0
@@ -253,10 +253,10 @@ def build_haptic_graph(
                 f"A '*' marker has no ligand neighbour in {complex_smiles!r}."
             )
         for neighbour_idx in neighbours:
-        #     if neighbour_idx == metal_old_idx:
-        #         raise ValueError(
-        #             "'*' must be attached to a ligand atom, not to the metal."
-        #         )
+            # if neighbour_idx == metal_old_idx:
+            #     raise ValueError(
+            #         "'*' must be attached to a ligand atom, not to the metal."
+            #     )
             binding_old_indices.add(neighbour_idx)
 
     if require_binding_markers and not binding_old_indices:

@@ -55,7 +55,7 @@ METAL_SYMBOLS = frozenset(
 )
 
 EDGE_COVALENT = 0
-EDGE_COORDINATION = 1
+EDGE_metal_ligand = 1
 
 
 
@@ -293,8 +293,8 @@ def build_haptic_graph(
 
     # The all-connected haptic representation: connect every marked atom to M.
     for ligand_idx in sorted(binding_indices):
-        directed_edges[(metal_idx, ligand_idx)] = (1.0, EDGE_COORDINATION)
-        directed_edges[(ligand_idx, metal_idx)] = (1.0, EDGE_COORDINATION)
+        directed_edges[(metal_idx, ligand_idx)] = (1.0, EDGE_metal_ligand)
+        directed_edges[(ligand_idx, metal_idx)] = (1.0, EDGE_metal_ligand)
 
     sorted_edges = sorted(directed_edges)
     if sorted_edges:

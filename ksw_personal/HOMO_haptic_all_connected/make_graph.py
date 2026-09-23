@@ -1,299 +1,34 @@
-"""Graph construction for homogeneous, all-connected haptic complexes.
-
-Input convention
-----------------
-The metal and ligands are disconnected SMILES fragments.  A dummy atom (``*``)
-must be bonded to every ligand atom that coordinates to the metal. For an
-eta-5 cyclopentadienyl-like fragment, all five ring atoms are marked::
-
-    [Fe+2].*c1c(*)c(*)c(*)c1*
-
-Dummy atoms are removed.  Their neighbouring atoms are then connected directly
-to the single metal atom.  An eta-n ligand therefore creates n metal-ligand
-edges.  Only atomic numbers are used as node input features.
-"""
+"""Reuse the HOMO graph builder; edge types are separated inside the model."""
 
 from __future__ import annotations
 
 from pathlib import Path
-import re
-from typing import Optional, Sequence
-
-import numpy as np
-import pandas as pd
-import torch
-from rdkit import Chem
-from torch.utils.data import Dataset
-from torch_geometric.data import Data
+import sys
 
 
-# Alkali, alkaline-earth, transition, post-transition, lanthanide and actinide
-# elements. B, Si, Ge, As, Sb and Te are intentionally treated as ligand atoms.
-METAL_ATOMIC_NUMBERS = frozenset(
-    {
-        3, 4, 11, 12, 13, 19, 20,
-        *range(21, 32),
-        37, 38, *range(39, 51),
-        55, 56, *range(57, 85),
-        87, 88, *range(89, 113),
-    }
-)
-METAL_SYMBOLS = frozenset(
-    Chem.GetPeriodicTable().GetElementSymbol(atomic_number)
-    for atomic_number in METAL_ATOMIC_NUMBERS
+# Allow this file to work when learning.ipynb is launched from this directory.
+_KSW_PERSONAL_DIR = Path(__file__).resolve().parent.parent
+if str(_KSW_PERSONAL_DIR) not in sys.path:
+    sys.path.insert(0, str(_KSW_PERSONAL_DIR))
+
+from HOMO_no_haptic.make_graph import (  # noqa: E402
+    EDGE_metal_ligand,
+    EDGE_COVALENT,
+    HapticGraphDataset,
+    METAL_ATOMIC_NUMBERS,
+    METAL_SYMBOLS,
+    build_haptic_graph,
+    combine_fragments,
+    target_statistics,
 )
 
-EDGE_COVALENT = 0
-EDGE_COORDINATION = 1
-
-
-def _normalise_metal_smiles(value: object) -> str:
-    """Convert a bare metal symbol such as ``Fe`` to the SMILES form ``[Fe]``."""
-    text = str(value).strip()
-    if re.fullmatch(r"[A-Z][a-z]?", text) and text in METAL_SYMBOLS:
-        return f"[{text}]"
-    return text
-
-
-def _parse_unsanitized(smiles: str) -> Chem.Mol:
-    # Sanitisation before removing '*' can fail because its bond changes the
-    # apparent valence of an aromatic binding atom. No electronic RDKit
-    # descriptors are used here, so parsing without sanitisation is sufficient.
-    mol = Chem.MolFromSmiles(smiles, sanitize=False)
-    if mol is None:
-        raise ValueError(f"RDKit could not parse the complex SMILES: {smiles!r}")
-    return mol
-
-
-def build_haptic_graph(
-    complex_smiles: str,
-    *,
-    require_binding_markers: bool = True,
-) -> Data:
-    """Convert one marked organometallic complex into a homogeneous PyG graph.
-
-    ``edge_attr`` has two columns: ``[bond_order, is_coordination]``.
-    ``edge_type`` is 0 for an intraligand/covalent edge and 1 for a direct
-    metal-ligand coordination edge.
-    """
-    mol = _parse_unsanitized(str(complex_smiles).strip())
-
-    metal_old_indices = [
-        atom.GetIdx()
-        for atom in mol.GetAtoms()
-        if atom.GetAtomicNum() in METAL_ATOMIC_NUMBERS
-    ]
-    if len(metal_old_indices) != 1:
-        raise ValueError(
-            "Each sample must contain exactly one metal atom; "
-            f"found {len(metal_old_indices)} in {complex_smiles!r}."
-        )
-    metal_old_idx = metal_old_indices[0]
-
-    binding_old_indices: set[int] = set()
-    dummy_count = 0
-    for atom in mol.GetAtoms():
-        if atom.GetAtomicNum() != 0:
-            continue
-        dummy_count += 1
-        neighbours = [n.GetIdx() for n in atom.GetNeighbors() if n.GetAtomicNum() != 0]
-        if not neighbours:
-            raise ValueError(
-                f"A '*' marker has no ligand neighbour in {complex_smiles!r}."
-            )
-        for neighbour_idx in neighbours:
-            if neighbour_idx == metal_old_idx:
-                raise ValueError(
-                    "'*' must be attached to a ligand atom, not to the metal."
-                )
-            binding_old_indices.add(neighbour_idx)
-
-    if require_binding_markers and not binding_old_indices:
-        raise ValueError(
-            f"No metal-binding '*' marker was found in {complex_smiles!r}."
-        )
-
-    real_old_indices = [
-        atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() != 0
-    ]
-    old_to_new = {old_idx: new_idx for new_idx, old_idx in enumerate(real_old_indices)}
-    metal_idx = old_to_new[metal_old_idx]
-    binding_indices = {old_to_new[idx] for idx in binding_old_indices}
-
-    atomic_numbers = torch.tensor(
-        [mol.GetAtomWithIdx(idx).GetAtomicNum() for idx in real_old_indices],
-        dtype=torch.long,
-    )
-
-    # A directed edge dictionary both deduplicates edges and keeps edge
-    # attributes aligned with edge_index.
-    directed_edges: dict[tuple[int, int], tuple[float, int]] = {}
-    for bond in mol.GetBonds():
-        begin_old = bond.GetBeginAtomIdx()
-        end_old = bond.GetEndAtomIdx()
-        if begin_old not in old_to_new or end_old not in old_to_new:
-            continue  # discard bonds involving a '*' marker
-        begin = old_to_new[begin_old]
-        end = old_to_new[end_old]
-        is_coordination = int(metal_idx in (begin, end))
-        bond_order = float(bond.GetBondTypeAsDouble())
-        directed_edges[(begin, end)] = (bond_order, is_coordination)
-        directed_edges[(end, begin)] = (bond_order, is_coordination)
-
-    # The all-connected haptic representation: connect every marked atom to M.
-    for ligand_idx in sorted(binding_indices):
-        directed_edges[(metal_idx, ligand_idx)] = (1.0, EDGE_COORDINATION)
-        directed_edges[(ligand_idx, metal_idx)] = (1.0, EDGE_COORDINATION)
-
-    sorted_edges = sorted(directed_edges)
-    if sorted_edges:
-        edge_index = torch.tensor(sorted_edges, dtype=torch.long).t().contiguous()
-        edge_attr = torch.tensor(
-            [directed_edges[edge] for edge in sorted_edges], dtype=torch.float
-        )
-        edge_type = edge_attr[:, 1].to(dtype=torch.long)
-    else:
-        edge_index = torch.empty((2, 0), dtype=torch.long)
-        edge_attr = torch.empty((0, 2), dtype=torch.float)
-        edge_type = torch.empty((0,), dtype=torch.long)
-
-    binding_mask = torch.zeros(len(real_old_indices), dtype=torch.bool)
-    if binding_indices:
-        binding_mask[list(binding_indices)] = True
-    metal_mask = torch.zeros(len(real_old_indices), dtype=torch.bool)
-    metal_mask[metal_idx] = True
-
-    return Data(
-        # x is retained for normal PyG compatibility; z is convenient for an
-        # embedding layer. Both contain atomic number only.
-        x=atomic_numbers.view(-1, 1).to(dtype=torch.float),
-        z=atomic_numbers,
-        edge_index=edge_index,
-        edge_attr=edge_attr,
-        edge_type=edge_type,
-        binding_mask=binding_mask,
-        metal_mask=metal_mask,
-        num_binding_atoms=torch.tensor([len(binding_indices)], dtype=torch.long),
-        num_dummy_markers=torch.tensor([dummy_count], dtype=torch.long),
-    )
-
-
-def combine_fragments(metal_smiles: object, ligand_smiles: Sequence[object]) -> str:
-    """Join one metal and any non-empty ligand cells into a complex SMILES."""
-    if pd.isna(metal_smiles):
-        raise ValueError("The metal SMILES cell is empty.")
-    fragments = [_normalise_metal_smiles(metal_smiles)]
-    fragments.extend(
-        str(value).strip()
-        for value in ligand_smiles
-        if not pd.isna(value) and str(value).strip()
-    )
-    if len(fragments) == 1:
-        raise ValueError("No ligand SMILES were supplied.")
-    return ".".join(fragments)
-
-
-class HapticGraphDataset(Dataset):
-    """CSV-backed graph dataset for HOMO/LUMO or other regression targets.
-
-    Choose either ``complex_column`` or ``metal_column`` + ``ligand_columns``.
-    Targets are standardised only when both ``target_mean`` and ``target_std``
-    are provided. NaN targets are preserved for masked multi-task loss.
-    """
-
-    def __init__(
-        self,
-        csv_path: str | Path,
-        *,
-        target_columns: Sequence[str] = ("HOMO", "LUMO"),
-        complex_column: Optional[str] = None,
-        metal_column: Optional[str] = None,
-        ligand_columns: Optional[Sequence[str]] = None,
-        target_mean: Optional[Sequence[float]] = None,
-        target_std: Optional[Sequence[float]] = None,
-        require_binding_markers: bool = True,
-    ) -> None:
-        self.csv_path = Path(csv_path)
-        self.table = pd.read_csv(self.csv_path)
-        self.target_columns = tuple(target_columns)
-        self.complex_column = complex_column
-        self.metal_column = metal_column
-        self.ligand_columns = tuple(ligand_columns or ())
-        self.require_binding_markers = require_binding_markers
-
-        using_complex = complex_column is not None
-        using_fragments = metal_column is not None and bool(self.ligand_columns)
-        if using_complex == using_fragments:
-            raise ValueError(
-                "Specify exactly one input mode: complex_column, or "
-                "metal_column together with ligand_columns."
-            )
-
-        required = set(self.target_columns)
-        if using_complex:
-            required.add(str(complex_column))
-        else:
-            required.add(str(metal_column))
-            required.update(self.ligand_columns)
-        missing = required.difference(self.table.columns)
-        if missing:
-            raise KeyError(f"CSV columns are missing: {sorted(missing)}")
-
-        if (target_mean is None) != (target_std is None):
-            raise ValueError("target_mean and target_std must be supplied together.")
-        self.target_mean = (
-            None if target_mean is None else np.asarray(target_mean, dtype=np.float32)
-        )
-        self.target_std = (
-            None if target_std is None else np.asarray(target_std, dtype=np.float32)
-        )
-        if self.target_mean is not None:
-            expected = (len(self.target_columns),)
-            if self.target_mean.shape != expected or self.target_std.shape != expected:
-                raise ValueError(
-                    f"target_mean and target_std must have shape {expected}."
-                )
-            if np.any(self.target_std <= 0):
-                raise ValueError("Every target standard deviation must be positive.")
-
-    def __len__(self) -> int:
-        return len(self.table)
-
-    def _complex_smiles(self, row: pd.Series) -> str:
-        if self.complex_column is not None:
-            value = row[self.complex_column]
-            if pd.isna(value):
-                raise ValueError("The complex SMILES cell is empty.")
-            return str(value)
-        assert self.metal_column is not None
-        return combine_fragments(
-            row[self.metal_column], [row[column] for column in self.ligand_columns]
-        )
-
-    def __getitem__(self, index: int) -> Data:
-        row = self.table.iloc[index]
-        graph = build_haptic_graph(
-            self._complex_smiles(row),
-            require_binding_markers=self.require_binding_markers,
-        )
-        target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
-        if self.target_mean is not None and self.target_std is not None:
-            target = (target - self.target_mean) / self.target_std
-        graph.y = torch.from_numpy(target).view(1, -1)
-        graph.sample_id = torch.tensor([index], dtype=torch.long)
-        return graph
-
-
-def target_statistics(
-    csv_path: str | Path,
-    target_columns: Sequence[str] = ("HOMO", "LUMO"),
-) -> tuple[np.ndarray, np.ndarray]:
-    """Calculate NaN-safe training-set statistics for reuse by every split."""
-    values = pd.read_csv(csv_path, usecols=list(target_columns)).to_numpy(
-        dtype=np.float32
-    )
-    mean = np.nanmean(values, axis=0)
-    std = np.nanstd(values, axis=0)
-    if np.any(~np.isfinite(mean)) or np.any(~np.isfinite(std)) or np.any(std <= 0):
-        raise ValueError("Targets must each contain finite values with non-zero spread.")
-    return mean.astype(np.float32), std.astype(np.float32)
+__all__ = [
+    "EDGE_metal_ligand",
+    "EDGE_COVALENT",
+    "HapticGraphDataset",
+    "METAL_ATOMIC_NUMBERS",
+    "METAL_SYMBOLS",
+    "build_haptic_graph",
+    "combine_fragments",
+    "target_statistics",
+]

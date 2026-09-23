@@ -11,7 +11,7 @@ _KSW_PERSONAL_DIR = Path(__file__).resolve().parent.parent
 if str(_KSW_PERSONAL_DIR) not in sys.path:
     sys.path.insert(0, str(_KSW_PERSONAL_DIR))
 
-from HOMO_haptic_all_connected.make_graph import (  # noqa: E402
+from HOMO_no_haptic.make_graph import (  # noqa: E402
     EDGE_COORDINATION,
     EDGE_COVALENT,
     HapticGraphDataset,

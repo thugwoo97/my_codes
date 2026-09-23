@@ -45,8 +45,8 @@ class HapticGCNEncoder(nn.Module):
 
         self.node_init.apply(self._init_weights)
         self.root_linears.apply(self._init_weights)
-        self.covalent_linears(self._init_weights)
-        self.coordination_linears(self._init_weights)
+        self.covalent_linears.apply(self._init_weights)
+        self.coordination_linears.apply(self._init_weights)
 
     def _init_weights(self, m):
         if isinstance(m ,(nn.Linear, pyg_nn.Linear)):

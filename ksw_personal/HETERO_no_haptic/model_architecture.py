@@ -21,7 +21,6 @@ class HapticGCNEncoder(nn.Module):
         input_dim: int = 49,
         hidden_dim: int = 128,
         num_layers: int = 6,
-        max_atomic_number: int = 118,
         bias: bool = False,
     ) -> None:
         super().__init__()

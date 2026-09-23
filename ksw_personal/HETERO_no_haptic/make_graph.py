@@ -12,7 +12,7 @@ if str(_KSW_PERSONAL_DIR) not in sys.path:
     sys.path.insert(0, str(_KSW_PERSONAL_DIR))
 
 from HOMO_no_haptic.make_graph import (  # noqa: E402
-    EDGE_COORDINATION,
+    EDGE_metal_ligand,
     EDGE_COVALENT,
     HapticGraphDataset,
     METAL_ATOMIC_NUMBERS,
@@ -23,7 +23,7 @@ from HOMO_no_haptic.make_graph import (  # noqa: E402
 )
 
 __all__ = [
-    "EDGE_COORDINATION",
+    "EDGE_metal_ligand",
     "EDGE_COVALENT",
     "HapticGraphDataset",
     "METAL_ATOMIC_NUMBERS",

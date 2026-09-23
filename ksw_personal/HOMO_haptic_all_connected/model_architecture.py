@@ -23,31 +23,35 @@ class HapticGCNEncoder(nn.Module):
         if num_layers < 1:
             raise ValueError("num_layers must be at least 1.")
 
-        # z=0 is reserved for padding/unknown. Actual '*' atoms are removed by
-        # make_graph.py and therefore never reach this embedding.
         self.atom_embedding = nn.Embedding(
             max_atomic_number + 1, hidden_dim, padding_idx=0
         )
+
         self.message_passing = SimpleConv(aggr="sum", combine_root="sum")
         self.linears = nn.ModuleList(
             [pyg_nn.Linear(hidden_dim, hidden_dim, bias=bias) for _ in range(num_layers)]
         )
-        self.reset_parameters()
 
-    def reset_parameters(self) -> None:
+
+        self.linears.apply(self._init_weights)
+        self.reset_node_embedding_parameters()
+
+    def reset_node_embedding_parameters(self) -> None:
         nn.init.xavier_uniform_(self.atom_embedding.weight)
         with torch.no_grad():
             self.atom_embedding.weight[0].zero_()
-        for layer in self.linears:
-            nn.init.xavier_uniform_(layer.weight)
-            if layer.bias is not None:
-                nn.init.zeros_(layer.bias)
+
+
+    def _init_weights(self, m):
+        if isinstance(m ,(nn.Linear, pyg_nn.Linear)):
+            nn.init.xavier_uniform_(m.weight)
+            if m.bias is not None:
+                nn.init.zeros_(m.bias)
+
 
     def forward(self, data) -> torch.Tensor:
-        if hasattr(data, "z"):
-            atomic_numbers = data.z.view(-1).long()
-        else:
-            atomic_numbers = data.x.view(-1).long()
+
+        atomic_numbers = data.z.view(-1).long()
 
         if atomic_numbers.numel() and (
             atomic_numbers.min() < 0
@@ -56,9 +60,12 @@ class HapticGCNEncoder(nn.Module):
             raise ValueError("An atomic number is outside the embedding range.")
 
         x = self.atom_embedding(atomic_numbers)
+
+        edge_index = data.edge_index
+
         for linear in self.linears:
             residual = x
-            x = self.message_passing(x, data.edge_index)
+            x = self.message_passing(x, edge_index)
             x = F.relu(linear(x))
             x = x + residual
         return x

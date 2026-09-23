@@ -243,11 +243,11 @@ def build_haptic_graph(
             raise ValueError(
                 f"A '*' marker has no ligand neighbour in {complex_smiles!r}."
             )
-        for neighbour_idx in neighbours:
-            if neighbour_idx == metal_old_idx:
-                raise ValueError(
-                    "'*' must be attached to a ligand atom, not to the metal."
-                )
+        # for neighbour_idx in neighbours:
+        #     if neighbour_idx == metal_old_idx:
+        #         raise ValueError(
+        #             "'*' must be attached to a ligand atom, not to the metal."
+        #         )
             binding_old_indices.add(neighbour_idx)
 
     if require_binding_markers and not binding_old_indices:
@@ -260,7 +260,7 @@ def build_haptic_graph(
     ]
     old_to_new = {old_idx: new_idx for new_idx, old_idx in enumerate(real_old_indices)}
     metal_idx = old_to_new[metal_old_idx]
-    binding_indices = {old_to_new[idx] for idx in binding_old_indices}
+    binding_indices = {old_to_new[idx] for idx in binding_old_indices if old_to_new[idx] != metal_idx}
 
     atomic_numbers = torch.tensor(
         [mol.GetAtomWithIdx(idx).GetAtomicNum() for idx in real_old_indices],

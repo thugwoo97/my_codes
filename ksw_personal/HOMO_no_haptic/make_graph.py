@@ -286,10 +286,10 @@ def build_haptic_graph(
             continue  # discard bonds involving a '*' marker
         begin = old_to_new[begin_old]
         end = old_to_new[end_old]
-        is_coordination = int(metal_idx in (begin, end))
+        is_metal_ligand_bond = int(metal_idx in (begin, end))
         bond_order = float(bond.GetBondTypeAsDouble())
-        directed_edges[(begin, end)] = (bond_order, is_coordination)
-        directed_edges[(end, begin)] = (bond_order, is_coordination)
+        directed_edges[(begin, end)] = (bond_order, is_metal_ligand_bond)
+        directed_edges[(end, begin)] = (bond_order, is_metal_ligand_bond)
 
     # The all-connected haptic representation: connect every marked atom to M.
     for ligand_idx in sorted(binding_indices):

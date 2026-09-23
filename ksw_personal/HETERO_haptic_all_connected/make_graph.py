@@ -1,35 +1,11 @@
-"""Reuse the HOMO graph builder; edge types are separated inside the model."""
+"""
+기존 make_graph.py 는 메탈이 관여한 결합/ 메탈 비 관여 결합 으로만 분리해둠
+all connected의 경우 haptic결합이 포함되므로 (메탈 관여 / 메탈 비 관여 / haptic(이건 어차피 항상 메탈 관여)) 로 추가 분류 알고리즘을 수정해서 사용
 
-from __future__ import annotations
-
-from pathlib import Path
-import sys
-
-
-# Allow this file to work when learning.ipynb is launched from this directory.
-_KSW_PERSONAL_DIR = Path(__file__).resolve().parent.parent
-if str(_KSW_PERSONAL_DIR) not in sys.path:
-    sys.path.insert(0, str(_KSW_PERSONAL_DIR))
-
-from HOMO_haptic_all_connected.make_graph import (  # noqa: E402
-    EDGE_COORDINATION,
-    EDGE_COVALENT,
-    HapticGraphDataset,
-    METAL_ATOMIC_NUMBERS,
-    METAL_SYMBOLS,
-    build_haptic_graph,
-    combine_fragments,
-    target_statistics,
-)
+가장 쉬운 방법은 햅틱 결합 원자에 메탈 관여 결합 원소와 다르게 표시(기존에는 [*:1] ~ [*:4] 로 표시됨)를 해서 해야할듯
+"""
 
 
-__all__ = [
-    "EDGE_COORDINATION",
-    "EDGE_COVALENT",
-    "HapticGraphDataset",
-    "METAL_ATOMIC_NUMBERS",
-    "METAL_SYMBOLS",
-    "build_haptic_graph",
-    "combine_fragments",
-    "target_statistics",
-]
+"""
+이후에 이 hetero 처리 기반으로 virtual node 만드는거 추가
+"""

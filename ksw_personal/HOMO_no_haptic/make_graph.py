@@ -243,7 +243,7 @@ def build_haptic_graph(
             raise ValueError(
                 f"A '*' marker has no ligand neighbour in {complex_smiles!r}."
             )
-        # for neighbour_idx in neighbours:
+        for neighbour_idx in neighbours:
         #     if neighbour_idx == metal_old_idx:
         #         raise ValueError(
         #             "'*' must be attached to a ligand atom, not to the metal."

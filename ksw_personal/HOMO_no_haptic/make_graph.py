@@ -29,17 +29,26 @@ from torch.utils.data import Dataset
 from torch_geometric.data import Data
 
 
-# Alkali, alkaline-earth, transition, post-transition, lanthanide and actinide
-# elements. B, Si, Ge, As, Sb and Te are intentionally treated as ligand atoms.
 METAL_ATOMIC_NUMBERS = frozenset(
     {
         3, 4, 11, 12, 13, 19, 20,
-        *range(21, 32),
-        37, 38, *range(39, 52),
-        55, 56, *range(57, 85),
-        87, 88, *range(89, 113),
+        
+        # --- [사용자 추가 원소 및 엄밀한 화학적 분류 주석] ---
+        32,  # Ge (저마늄): 엄밀히는 '준금속(Metalloid)'으로 분류됨
+        34,  # Se (셀레늄): 엄밀히는 반응성이 풍부한 '비금속(Non-metal)'으로 분류됨
+        52,  # Te (텔루륨): 엄밀히는 '준금속(Metalloid)'으로 분류됨
+        # -----------------------------------------------------
+
+        *range(21, 32),       # Sc(21) ~ Zn(31) -> Ti(22, 전이금속) 포함
+        37, 38, 
+        *range(39, 52),       # Y(39) ~ Sb(51) -> Zr(40, 전이금속) 포함
+        55, 56, 
+        *range(57, 85),       # La(57) ~ Po(84) -> Hf(72, 전이금속) 포함
+        87, 88, 
+        *range(89, 113),
     }
 )
+
 METAL_SYMBOLS = frozenset(
     Chem.GetPeriodicTable().GetElementSymbol(atomic_number)
     for atomic_number in METAL_ATOMIC_NUMBERS

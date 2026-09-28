@@ -1,4 +1,4 @@
-r"""
+"""
 기존 make_graph.py (C:\Users\User\Desktop\my_codes\ksw_personal copy\HOMO_no_haptic\make_graph.py) 는 메탈이 관여한 결합/ 메탈 비 관여 결합 으로만 분리해둠
 본 파일의 경우 haptic결합이 포함되므로 (메탈 관여 / 메탈 비 관여 / haptic) 3가지 엣지 타입으로 구분
 기존과 동일하게 리간드의 * 의 이웃 원자가 금속 원자와 결합하되, haptic 결합을 할 경우, 리간드 smiles에 [*:100]으로 표시될 것을 가정 후 만들면 됨.

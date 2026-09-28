@@ -11,10 +11,11 @@ from torch_geometric.nn import SimpleConv
 
 EDGE_COVALENT = 0
 EDGE_COORDINATION = 1
+EDGE_HAPTIC = 2
 
 
 class HapticGCNEncoder(nn.Module):
-    """Residual GCN with separate covalent and coordination transformations."""
+    """Residual GCN with separate transformations for all three edge types."""
 
     def __init__(
         self,
@@ -33,10 +34,11 @@ class HapticGCNEncoder(nn.Module):
             max_atomic_number + 1, hidden_dim, padding_idx=0
         )
 
-        # Root information is added once, while the two edge relations pass
+        # Root information is added once, while the three edge relations pass
         # through independent Linear layers.
         self.covalent_message_passing = SimpleConv(aggr="sum")
         self.coordination_message_passing = SimpleConv(aggr="sum")
+        self.haptic_message_passing = SimpleConv(aggr="sum")
         self.root_linears = nn.ModuleList(
             [pyg_nn.Linear(hidden_dim, hidden_dim, bias=bias) for _ in range(num_layers)]
         )
@@ -44,6 +46,9 @@ class HapticGCNEncoder(nn.Module):
             [pyg_nn.Linear(hidden_dim, hidden_dim, bias=bias) for _ in range(num_layers)]
         )
         self.coordination_linears = nn.ModuleList(
+            [pyg_nn.Linear(hidden_dim, hidden_dim, bias=bias) for _ in range(num_layers)]
+        )
+        self.haptic_linears = nn.ModuleList(
             [pyg_nn.Linear(hidden_dim, hidden_dim, bias=bias) for _ in range(num_layers)]
         )
         self.reset_parameters()
@@ -56,6 +61,7 @@ class HapticGCNEncoder(nn.Module):
             self.root_linears,
             self.covalent_linears,
             self.coordination_linears,
+            self.haptic_linears,
         ):
             for layer in linear_list:
                 nn.init.xavier_uniform_(layer.weight)
@@ -76,14 +82,17 @@ class HapticGCNEncoder(nn.Module):
 
         covalent_mask = data.edge_type == EDGE_COVALENT
         coordination_mask = data.edge_type == EDGE_COORDINATION
+        haptic_mask = data.edge_type == EDGE_HAPTIC
         covalent_edge_index = data.edge_index[:, covalent_mask]
         coordination_edge_index = data.edge_index[:, coordination_mask]
+        haptic_edge_index = data.edge_index[:, haptic_mask]
 
         x = self.atom_embedding(atomic_numbers)
-        for root_linear, covalent_linear, coordination_linear in zip(
+        for root_linear, covalent_linear, coordination_linear, haptic_linear in zip(
             self.root_linears,
             self.covalent_linears,
             self.coordination_linears,
+            self.haptic_linears,
         ):
             residual = x
             covalent_message = self.covalent_message_passing(
@@ -92,10 +101,14 @@ class HapticGCNEncoder(nn.Module):
             coordination_message = self.coordination_message_passing(
                 x, coordination_edge_index
             )
+            haptic_message = self.haptic_message_passing(
+                x, haptic_edge_index
+            )
             x = (
                 root_linear(x)
                 + covalent_linear(covalent_message)
                 + coordination_linear(coordination_message)
+                + haptic_linear(haptic_message)
             )
             x = F.relu(x)
             x = x + residual

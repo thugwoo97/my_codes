@@ -1,3 +1,6 @@
+# ipynb 파일로 옮겨서 사용 추천
+
+
 import time
 import requests
 from bs4 import BeautifulSoup

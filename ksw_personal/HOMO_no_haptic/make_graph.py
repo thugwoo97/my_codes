@@ -98,7 +98,7 @@ def atom_Aroma(atom):
 
 
 def atom_Hybrid(atom):
-    return np.array(one_of_k_encoding_unk(str(atom.GetHybridization()),['S','SP','SP2','SP3','SP3D','SP3D2','unknown'])).astype(int)
+    return np.array(one_of_k_encoding_unk(str(atom.GetHybridization()),['S','SP','SP2','SP3','SP2D','SP3D','SP3D2','unknown'])).astype(int)
 
 
 def atom_ring(atom):

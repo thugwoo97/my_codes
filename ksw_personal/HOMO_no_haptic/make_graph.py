@@ -64,6 +64,16 @@ def _normalise_metal_smiles(value: object) -> str:
     text = str(value).strip()
     if re.fullmatch(r"[A-Z][a-z]?", text) and text in METAL_SYMBOLS:
         return f"[{text}]"
+    # 'Sn([*:1])...'처럼 대괄호 없이 시작하는 금속은 SMILES 문법상 파싱되지 않는다.
+    for length in (2, 1):
+        symbol = text[:length]
+        rest = text[length:]
+        if (
+            symbol in METAL_SYMBOLS
+            and re.fullmatch(r"[A-Z][a-z]?", symbol)
+            and (not rest or not rest[0].islower())
+        ):
+            return f"[{symbol}]{rest}"
     return text
 
 
@@ -71,7 +81,7 @@ def atom_symbol_HNums(atom):
     # 1. 원자 심볼 원-핫 인코딩
     symbol_encoded = one_of_k_encoding_unk(
         atom.GetSymbol(),
-        ['C', 'N', 'O', 'S', 'H', 'F', 'Cl', 'Br', 'I', 'Se', 'Te', 'Si', 'P', 'B', 'Sn', 'Ge', 'Ti', 'Zr', 'Hf', 'unkown']
+        ['C', 'N', 'O', 'S', 'H', 'F', 'Cl', 'Br', 'I', 'Se', 'Te', 'Si', 'P', 'B', 'Sn', 'Ge', 'Ti', 'Zr', 'Hf', 'unknown']
     )
     
     # 2. 수소 개수 안전하게 추출하기
@@ -122,9 +132,32 @@ def one_of_k_encoding_unk(x, allowable_set):
     return list(map(lambda s: x == s, allowable_set))
 
 
+def _prepare_for_node_features(mol: Chem.Mol) -> Chem.Mol:
+    # sanitize=False 분자는 수소 수, ring 정보, 혼성화가 계산되지 않은 상태라
+    # GetTotalNumHs/IsInRing/GetHybridization이 에러 또는 잘못된 값을 준다.
+    # 원자 순서를 유지한 복사본에서 전체 sanitize를 먼저 시도하고, 금속 원자가나
+    # kekulize 문제로 실패하면 피쳐 계산에 필요한 정보만 부분적으로 계산한다.
+    sanitized = Chem.Mol(mol)
+    try:
+        Chem.SanitizeMol(sanitized)
+        return sanitized
+    except Exception:
+        pass
+
+    partial = Chem.Mol(mol)
+    partial.UpdatePropertyCache(strict=False)
+    Chem.GetSymmSSSR(partial)
+    try:
+        Chem.SetHybridization(partial)
+    except Exception:
+        pass
+    return partial
+
+
 def make_node_feature(mol, atom_indices=None):
     # atom_indices가 주어지면 해당 실제 원자들에 대해서만 피쳐를 생성한다.
     # 이를 통해 분리된 SMILES의 연결 위치 표시용 dummy atom('*')을 제외한다.
+    mol = _prepare_for_node_features(mol)
     atoms = (
         mol.GetAtoms()
         if atom_indices is None

@@ -1,0 +1,4 @@
+2626.10.05 :  homo_no_haptic / maker graph.py 변경
+  1. complex_smiles 유무와 상관없이 full node feature 사용할지 집적 입력 (default =True)
+  2. 그래서 쪼개서 들어오는 fragment smiles 도 모든 node feature 사용함 (더미 원자 노드는 삭제되도록 처리함)
+  # transformer의 경우 리간드의 입력 포지션이 달라져도 정보 보존 처리를 어떻게 할지 아직 미정이라 개발 안함

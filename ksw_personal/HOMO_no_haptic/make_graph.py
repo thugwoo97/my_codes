@@ -71,7 +71,7 @@ def atom_symbol_HNums(atom):
     # 1. 원자 심볼 원-핫 인코딩
     symbol_encoded = one_of_k_encoding_unk(
         atom.GetSymbol(),
-        ['C', 'N', 'O', 'S', 'H', 'F', 'Cl', 'Br', 'I', 'Se', 'Te', 'Si', 'P', 'B', 'Sn', 'Ge', 'Ti', 'Zr', 'Hf']
+        ['C', 'N', 'O', 'S', 'H', 'F', 'Cl', 'Br', 'I', 'Se', 'Te', 'Si', 'P', 'B', 'Sn', 'Ge', 'Ti', 'Zr', 'Hf', 'unkown']
     )
     
     # 2. 수소 개수 안전하게 추출하기
@@ -122,13 +122,20 @@ def one_of_k_encoding_unk(x, allowable_set):
     return list(map(lambda s: x == s, allowable_set))
 
 
-def make_node_feature(mol):
+def make_node_feature(mol, atom_indices=None):
+    # atom_indices가 주어지면 해당 실제 원자들에 대해서만 피쳐를 생성한다.
+    # 이를 통해 분리된 SMILES의 연결 위치 표시용 dummy atom('*')을 제외한다.
+    atoms = (
+        mol.GetAtoms()
+        if atom_indices is None
+        else [mol.GetAtomWithIdx(idx) for idx in atom_indices]
+    )
     feature_matrix=np.vstack([np.hstack([atom_symbol_HNums(atom),
                     atom_degree(atom),
                     atom_Aroma(atom),
                     atom_Hybrid(atom),
                     atom_ring(atom),
-                    atom_FC(atom)]) for atom in mol.GetAtoms()])
+                    atom_FC(atom)]) for atom in atoms])
     return feature_matrix
 
 
@@ -315,7 +322,10 @@ def build_haptic_graph(
     metal_mask[metal_idx] = True
 
     if full_node_features==True:
-        atom_feature = torch.tensor(make_node_feature(mol), dtype = torch.float)
+        atom_feature = torch.tensor(
+            make_node_feature(mol, real_old_indices),
+            dtype=torch.float,
+        )
     else:
         atom_feature = atomic_numbers.view(-1, 1).to(dtype=torch.float)
 
@@ -362,6 +372,7 @@ class HapticGraphDataset(Dataset):
         self,
         csv_path: str | Path,
         *,
+        use_full_node_features: bool = True,
         target_columns: Sequence[str] = ("HOMO", "LUMO"),
         complex_column: Optional[str] = None,
         metal_column: Optional[str] = None,
@@ -371,6 +382,7 @@ class HapticGraphDataset(Dataset):
         require_binding_markers: bool = True,
     ) -> None:
         self.csv_path = Path(csv_path)
+        self.use_full_node_features = use_full_node_features
         self.table = pd.read_csv(self.csv_path)
         self.target_columns = tuple(target_columns)
         self.complex_column = complex_column
@@ -421,17 +433,17 @@ class HapticGraphDataset(Dataset):
             value = row[self.complex_column]
             if pd.isna(value):
                 raise ValueError("The complex SMILES cell is empty.")
-            return True, str(value)
+            return str(value)
         assert self.metal_column is not None
-        return False, combine_fragments(
+        return combine_fragments(
             row[self.metal_column], [row[column] for column in self.ligand_columns]
         )
 
     def __getitem__(self, index: int) -> Data:
         row = self.table.iloc[index]
-        full_node_feature, whole_mol_smiles = self._complex_smiles(row)
+        whole_mol_smiles = self._complex_smiles(row)
         graph = build_haptic_graph(
-            full_node_feature,
+            self.use_full_node_features,
             whole_mol_smiles,
             require_binding_markers=self.require_binding_markers,
         )

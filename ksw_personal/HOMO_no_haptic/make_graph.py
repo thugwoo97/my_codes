@@ -114,10 +114,15 @@ def atom_Hybrid(atom):
 def atom_ring(atom):
     return np.array([atom.IsInRing()]).astype(int)
 
+'''
+# Cp 같은 리간드가 금속에 붙었을때는 방향족, 모든 원자 sp2 혼성인데 이를 반영하기 위해서는 탄소 하나에 -를 붙여야 함
+# 이 경우 하나의 탄소에만 -1 charge가 붙은 것처럼 파싱 되는 오류 (실제로는 5개 탄소에 퍼짐)
+# 다른 메서드로 연속적인 전하 feature를 구하고 구간을 나눠서, one hot edcoding도 가능하지만, fragment상태에서는 왜곡된 전하 도출됨 
+# 오비탈 혼성, 방향족 등은 임의의로 한 원자에 -를 붙여줘도 제대로 도출됨 (이는 원래 유기화학의 전통적 표현방식이며 RDKit이 이를 고려해줌)
 
 def atom_FC(atom):
     return np.array(one_of_k_encoding_unk(atom.GetFormalCharge(), [-4,-3,-2,-1, 0, 1, 2, 3, 4])).astype(int)
-
+'''
 
 def one_of_k_encoding(x, allowable_set):
     if x not in allowable_set:
@@ -167,8 +172,7 @@ def make_node_feature(mol, atom_indices=None):
                     atom_degree(atom),
                     atom_Aroma(atom),
                     atom_Hybrid(atom),
-                    atom_ring(atom),
-                    atom_FC(atom)]) for atom in atoms])
+                    atom_ring(atom)) for atom in atoms])
     return feature_matrix
 
 

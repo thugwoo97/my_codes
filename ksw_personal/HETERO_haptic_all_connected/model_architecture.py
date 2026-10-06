@@ -19,23 +19,19 @@ class HapticGCNEncoder(nn.Module):
 
     def __init__(
         self,
+        input_dim: int = 42,
         hidden_dim: int = 128,
         num_layers: int = 6,
-        max_atomic_number: int = 118,
         bias: bool = False,
     ) -> None:
         super().__init__()
         if num_layers < 1:
             raise ValueError("num_layers must be at least 1.")
 
-        # z=0 is reserved for padding/unknown. Actual '*' atoms are removed by
-        # make_graph.py and therefore never reach this embedding.
-        self.atom_embedding = nn.Embedding(
-            max_atomic_number + 1, hidden_dim, padding_idx=0
-        )
 
         # Root information is added once, while the three edge relations pass
         # through independent Linear layers.
+        self.node_init = pyg_nn.Linear(input_dim, hidden_dim, bias=bias)
         self.covalent_message_passing = SimpleConv(aggr="sum")
         self.coordination_message_passing = SimpleConv(aggr="sum")
         self.haptic_message_passing = SimpleConv(aggr="sum")
@@ -51,34 +47,21 @@ class HapticGCNEncoder(nn.Module):
         self.haptic_linears = nn.ModuleList(
             [pyg_nn.Linear(hidden_dim, hidden_dim, bias=bias) for _ in range(num_layers)]
         )
-        self.reset_parameters()
 
-    def reset_parameters(self) -> None:
-        nn.init.xavier_uniform_(self.atom_embedding.weight)
-        with torch.no_grad():
-            self.atom_embedding.weight[0].zero_()
-        for linear_list in (
-            self.root_linears,
-            self.covalent_linears,
-            self.coordination_linears,
-            self.haptic_linears,
-        ):
-            for layer in linear_list:
-                nn.init.xavier_uniform_(layer.weight)
-                if layer.bias is not None:
-                    nn.init.zeros_(layer.bias)
+        self.node_init.apply(self._init_weights)
+        self.root_linears.apply(self._init_weights)
+        self.covalent_linears.apply(self._init_weights)
+        self.coordination_linears.apply(self._init_weights)
+        self.haptic_linears.apply(self._init_weights)
+
+    def _init_weights(self, m):
+        if isinstance(m ,(nn.Linear, pyg_nn.Linear)):
+            nn.init.xavier_uniform_(m.weight)
+            if m.bias is not None:
+                nn.init.zeros_(m.bias)
+
 
     def forward(self, data) -> torch.Tensor:
-        if hasattr(data, "z"):
-            atomic_numbers = data.z.view(-1).long()
-        else:
-            atomic_numbers = data.x.view(-1).long()
-
-        if atomic_numbers.numel() and (
-            atomic_numbers.min() < 0
-            or atomic_numbers.max() >= self.atom_embedding.num_embeddings
-        ):
-            raise ValueError("An atomic number is outside the embedding range.")
 
         covalent_mask = data.edge_type == EDGE_COVALENT
         coordination_mask = data.edge_type == EDGE_COORDINATION
@@ -87,7 +70,9 @@ class HapticGCNEncoder(nn.Module):
         coordination_edge_index = data.edge_index[:, coordination_mask]
         haptic_edge_index = data.edge_index[:, haptic_mask]
 
-        x = self.atom_embedding(atomic_numbers)
+        x = data.x
+        x = self.node_init(x)
+
         for root_linear, covalent_linear, coordination_linear, haptic_linear in zip(
             self.root_linears,
             self.covalent_linears,

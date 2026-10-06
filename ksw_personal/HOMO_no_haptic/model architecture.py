@@ -14,7 +14,7 @@ class HapticGCNEncoder(nn.Module):
 
     def __init__(
         self,
-        input_dim: int = 49,
+        input_dim: int = 42,
         hidden_dim: int = 128,
         num_layers: int = 6,
         bias: bool = False,
@@ -57,7 +57,7 @@ class HapticAllConnectedGCN(nn.Module):
 
     def __init__(
         self,
-        output_dim: int = 1,
+        output_dim: int = 2,
         hidden_dim: int = 128,
         num_layers: int = 6,
         dropout: float = 0.5,

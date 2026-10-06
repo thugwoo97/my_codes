@@ -17,7 +17,7 @@ from rdkit import Chem
 from torch_geometric.data import Data
 
 
-# 기존 graph 생성 코드를 그대로 재사용한다.
+# 기존 graph 생성 코드를 그대로 재사용.
 _KSW_PERSONAL_DIR = Path(__file__).resolve().parent.parent
 if str(_KSW_PERSONAL_DIR) not in sys.path:
     sys.path.insert(0, str(_KSW_PERSONAL_DIR))
@@ -129,19 +129,6 @@ def build_haptic_graph(
         require_binding_markers=require_binding_markers,
     )
 
-    # full feature를 사용한 원본 builder가 '*' 행까지 x에 포함한 경우,
-    # z와 동일하게 실제 원자 행만 남긴다.
-    if graph.x.size(0) != graph.z.numel():
-        mol = Chem.MolFromSmiles(
-            str(complex_smiles).strip(), sanitize=False
-        )
-        real_old_indices = [
-            atom.GetIdx()
-            for atom in mol.GetAtoms()
-            if atom.GetAtomicNum() != 0
-        ]
-        graph.x = graph.x[real_old_indices]
-
     metal_idx, haptic_groups = _find_haptic_connection_groups(complex_smiles)
     if metal_idx is None or not haptic_groups:
         graph.virtual_node_mask = torch.zeros(
@@ -150,6 +137,7 @@ def build_haptic_graph(
         graph.num_virtual_nodes = torch.tensor([0], dtype=torch.long)
         return graph
 
+    # haptic 관련 노드 다 모아두고 기존 all_connected edge 제거하려고 인덱스 모음
     all_haptic_indices = set().union(*haptic_groups)
 
     # 기존 builder가 만든 금속-haptic 원자의 직접 연결은 제거한다.

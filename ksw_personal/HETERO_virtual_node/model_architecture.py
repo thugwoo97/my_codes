@@ -19,21 +19,21 @@ class HapticGCNEncoder(nn.Module):
 
     def __init__(
         self,
+        input_dim: int = 42,
         hidden_dim: int = 128,
         num_layers: int = 6,
-        max_atomic_number: int = 118,
         bias: bool = False,
     ) -> None:
         super().__init__()
         if num_layers < 1:
             raise ValueError("num_layers must be at least 1.")
 
-        self.atom_embedding = nn.Embedding(
-            max_atomic_number + 1, hidden_dim, padding_idx=0
-        )
-        self.virtual_node_embedding = nn.Parameter(
-            torch.empty(hidden_dim)
-        )
+        self.node_init = pyg_nn.Linear(input_dim, hidden_dim, bias=bias)
+        '''
+        # 가상 노드는 따로 학습 없이 리간드와 금속 정보를 취합하는 역할로 쓰고 싶어서 0벡터 상태 그대로 
+        # 다른 노드들과 동일한 node_init MLP 통과시키도록 함
+        self.virtual_node_embedding = nn.Parameter(torch.empty(hidden_dim))
+        '''
 
         # Root 정보는 한 번만 더하고, 각 edge type의 message는 서로 다른
         # Linear layer를 통과시킨다.
@@ -53,19 +53,20 @@ class HapticGCNEncoder(nn.Module):
             [pyg_nn.Linear(hidden_dim, hidden_dim, bias=bias) for _ in range(num_layers)]
         )
 
+        self.node_init.apply(self._init_weights)
         self.root_linears.apply(self._init_weights)
         self.covalent_linears.apply(self._init_weights)
         self.coordination_linears.apply(self._init_weights)
         self.haptic_linears.apply(self._init_weights)
+
+    """
         self.reset_node_embedding_parameters()
 
     def reset_node_embedding_parameters(self) -> None:
-        nn.init.xavier_uniform_(self.atom_embedding.weight)
-        nn.init.xavier_uniform_(
-            self.virtual_node_embedding.view(1, -1)
-        )
+        nn.init.xavier_uniform_(self.virtual_node_embedding.view(1, -1))
         with torch.no_grad():
             self.atom_embedding.weight[0].zero_()
+    """
 
 
     def _init_weights(self, m):
@@ -77,15 +78,10 @@ class HapticGCNEncoder(nn.Module):
 
     def forward(self, data) -> torch.Tensor:
 
-        atomic_numbers = data.z.view(-1).long()
+        x, edge_index = data.x, data.edge_index
+        x = self.node_init(x)
 
-        if atomic_numbers.numel() and (
-            atomic_numbers.min() < 0
-            or atomic_numbers.max() >= self.atom_embedding.num_embeddings
-        ):
-            raise ValueError("An atomic number is outside the embedding range.")
-
-        x = self.atom_embedding(atomic_numbers)
+        """
         if hasattr(data, "virtual_node_mask"):
             virtual_node_mask = data.virtual_node_mask.view(-1).bool()
             x = torch.where(
@@ -93,6 +89,7 @@ class HapticGCNEncoder(nn.Module):
                 self.virtual_node_embedding.unsqueeze(0),
                 x,
             )
+        """
 
         covalent_mask = data.edge_type == EDGE_COVALENT
         coordination_mask = data.edge_type == EDGE_COORDINATION

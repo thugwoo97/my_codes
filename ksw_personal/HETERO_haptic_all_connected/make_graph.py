@@ -1,4 +1,4 @@
-"""
+r"""
 기존 make_graph.py (C:\Users\User\Desktop\my_codes\ksw_personal copy\HOMO_no_haptic\make_graph.py) 는 메탈이 관여한 결합/ 메탈 비 관여 결합 으로만 분리해둠
 본 파일의 경우 haptic결합이 포함되므로 (메탈 관여 / 메탈 비 관여 / haptic) 3가지 엣지 타입으로 구분
 기존과 동일하게 리간드의 * 의 이웃 원자가 금속 원자와 결합하되, haptic 결합을 할 경우, 리간드 smiles에 [*:100]으로 표시될 것을 가정 후 만들면 됨.
@@ -17,7 +17,7 @@ from rdkit import Chem
 from torch_geometric.data import Data
 
 
-# 기존 graph 생성 코드를 그대로 재사용한다.
+# 기존 graph 생성 코드를 그대로 재사용
 _KSW_PERSONAL_DIR = Path(__file__).resolve().parent.parent
 if str(_KSW_PERSONAL_DIR) not in sys.path:
     sys.path.insert(0, str(_KSW_PERSONAL_DIR))
@@ -39,7 +39,7 @@ target_statistics = _base_make_graph.target_statistics
 def _find_haptic_connection_indices(
     complex_smiles: str,
 ) -> tuple[int | None, set[int]]:
-    """Return the new metal index and ligand indices marked by ``[*:100]``."""
+    """Return the new metal index and ligand indices marked by ``[*:100]`` ([*:100] = neighbor node of haptic nodes)."""
     mol = Chem.MolFromSmiles(str(complex_smiles).strip(), sanitize=False)
     if mol is None:
         raise ValueError(
@@ -133,9 +133,9 @@ class HapticGraphDataset(_base_make_graph.HapticGraphDataset):
 
     def __getitem__(self, index: int) -> Data:
         row = self.table.iloc[index]
-        full_node_features, whole_mol_smiles = self._complex_smiles(row)
+        whole_mol_smiles = self._complex_smiles(row)
         graph = build_haptic_graph(
-            full_node_features,
+            self.use_full_node_features,
             whole_mol_smiles,
             require_binding_markers=self.require_binding_markers,
         )

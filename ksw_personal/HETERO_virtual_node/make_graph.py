@@ -260,9 +260,9 @@ class HapticGraphDataset(_base_make_graph.HapticGraphDataset):
 
     def __getitem__(self, index: int) -> Data:
         row = self.table.iloc[index]
-        full_node_features, whole_mol_smiles = self._complex_smiles(row)
+        whole_mol_smiles = self._complex_smiles(row)
         graph = build_haptic_graph(
-            full_node_features,
+            self.use_full_node_features,
             whole_mol_smiles,
             require_binding_markers=self.require_binding_markers,
         )

@@ -172,7 +172,7 @@ def make_node_feature(mol, atom_indices=None):
                     atom_degree(atom),
                     atom_Aroma(atom),
                     atom_Hybrid(atom),
-                    atom_ring(atom)) for atom in atoms])
+                    atom_ring(atom)]) for atom in atoms])
     return feature_matrix
 
 

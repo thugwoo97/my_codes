@@ -10,7 +10,7 @@ from torch_geometric.nn import SimpleConv
 
 
 EDGE_COVALENT = 0
-EDGE_COORDINATION = 1
+EDGE_metal_ligand = 1
 
 
 class HapticGCNEncoder(nn.Module):
@@ -18,7 +18,7 @@ class HapticGCNEncoder(nn.Module):
 
     def __init__(
         self,
-        input_dim: int = 49,
+        input_dim: int = 42,
         hidden_dim: int = 128,
         num_layers: int = 6,
         bias: bool = False,
@@ -56,7 +56,7 @@ class HapticGCNEncoder(nn.Module):
     def forward(self, data) -> torch.Tensor:
 
         covalent_mask = data.edge_type == EDGE_COVALENT
-        coordination_mask = data.edge_type == EDGE_COORDINATION
+        coordination_mask = data.edge_type == EDGE_metal_ligand
         covalent_edge_index = data.edge_index[:, covalent_mask]
         coordination_edge_index = data.edge_index[:, coordination_mask]
 

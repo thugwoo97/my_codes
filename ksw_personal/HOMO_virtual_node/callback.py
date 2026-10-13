@@ -1,3 +1,6 @@
+import torch
+import os
+
 class CallBack():
     def __init__(self, patience=20, delta=0.0, save_full_param= False, optimal_path='./ckpt/opt_checkpoint.pt', last_path='./ckpt/last_ckpt.pt'):
         self.patience = patience

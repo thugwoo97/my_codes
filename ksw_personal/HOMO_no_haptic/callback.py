@@ -1,27 +1,4 @@
-from rdkit import Chem
-
-import numpy as np
-import pandas as pd
 import torch
-from torch.utils.data import DataLoader, TensorDataset
-
-import torch.nn as nn
-import torch.nn.functional as F
-from tqdm.auto import tqdm
-
-from rdkit.Chem import rdMolDescriptors
-from rdkit.Chem import Descriptors
-from rdkit.Chem.rdMolDescriptors import CalcNumHBA
-from rdkit.Chem.rdMolDescriptors import CalcNumHBD
-from rdkit.Chem import MACCSkeys
-from sklearn.preprocessing import MinMaxScaler
-# from mordred import Calculator, descriptors
-from tqdm.notebook import tqdm
-import os
-import matplotlib.pyplot as plt
-
-
-from pathlib import Path
 import os
 
 

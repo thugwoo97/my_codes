@@ -255,7 +255,7 @@ def build_haptic_graph(
     return graph
 
 
-class HapticGraphDataset(_base_make_graph.HapticGraphDataset):
+class HapticGraphDataset_graph_to_disk(_base_make_graph.HapticGraphDataset_graph_to_disk):
     """Original dataset using the three-edge-type haptic graph builder."""
 
     def __getitem__(self, index: int) -> Data:
@@ -281,9 +281,11 @@ __all__ = [
     "EDGE_metal_ligand",
     "EDGE_HAPTIC",
     "HapticGraphDataset",
+    "HapticGraphDataset_graph_to_disk",
     "METAL_ATOMIC_NUMBERS",
     "METAL_SYMBOLS",
     "build_haptic_graph",
     "combine_fragments",
     "target_statistics",
 ]
+

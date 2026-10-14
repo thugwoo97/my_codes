@@ -15,6 +15,7 @@ import numpy as np
 import torch
 from rdkit import Chem
 from torch_geometric.data import Data
+from tqdm import tqdm
 
 
 # 기존 graph 생성 코드를 그대로 재사용.
@@ -263,15 +264,37 @@ class HapticGraphDataset(_base_make_graph.HapticGraphDataset):
         graph.sample_id = torch.tensor([index], dtype=torch.long)
         return graph
 
+class HapticGraphDataset_graph_to_disk(_base_make_graph.HapticGraphDataset_graph_to_disk):
+    """Original dataset using the three-edge-type haptic graph builder."""
+
+    def __getitem__(self, index: int) -> Data:
+        row = self.table.iloc[index]
+        whole_mol_smiles = self._complex_smiles(row)
+        graph = build_haptic_graph(
+            self.use_full_node_features,
+            whole_mol_smiles,
+            require_binding_markers=self.require_binding_markers,
+        )
+
+        target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
+        if self.target_mean is not None and self.target_std is not None:
+            target = (target - self.target_mean) / self.target_std
+
+        graph.y = torch.from_numpy(target).view(1, -1)
+        graph.sample_id = torch.tensor([index], dtype=torch.long)
+        return graph
+
 
 __all__ = [
     "EDGE_COVALENT",
     "EDGE_metal_ligand",
     "EDGE_HAPTIC",
     "HapticGraphDataset",
+    "HapticGraphDataset_graph_to_disk",
     "METAL_ATOMIC_NUMBERS",
     "METAL_SYMBOLS",
     "build_haptic_graph",
     "combine_fragments",
     "target_statistics",
 ]
+

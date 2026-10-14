@@ -27,6 +27,7 @@ import torch
 from rdkit import Chem
 from torch.utils.data import Dataset
 from torch_geometric.data import Data
+from tqdm import tqdm
 
 
 METAL_ATOMIC_NUMBERS = frozenset(
@@ -490,6 +491,142 @@ class HapticGraphDataset(Dataset):
         graph.y = torch.from_numpy(target).view(1, -1)
         graph.sample_id = torch.tensor([index], dtype=torch.long)
         return graph
+
+
+class HapticGraphDataset_graph_to_disk(Dataset):
+    """하드디스크(Disk-cached) 기반의 PyTorch Geometric 데이터셋.
+    
+    최초 1회만 그래프를 생성하여 지정된 디렉토리에 저장하고,
+    그 이후부터는 이미 생성된 파일을 디스크에서 로드하여 메모리 부담을 없앱니다.
+    """
+
+    def __init__(
+        self,
+        csv_path: str | Path,
+        cache_dir: str | Path,  #  그래프 파일들을 저장할 하드디스크 경로 추가
+        *,
+        use_full_node_features: bool = True,
+        target_columns: Sequence[str] = ("HOMO", "LUMO"),
+        complex_column: Optional[str] = None,
+        metal_column: Optional[str] = None,
+        ligand_columns: Optional[Sequence[str]] = None,
+        target_mean: Optional[Sequence[float]] = None,
+        target_std: Optional[Sequence[float]] = None,
+        require_binding_markers: bool = True,
+    ) -> None:
+        # 상위 클래스(Dataset) 초기화는 root 경로를 인자로 받지만, 여기선 간단히 래핑합니다.
+        super().__init__()
+        
+        self.csv_path = Path(csv_path)
+        self.cache_dir = Path(cache_dir)
+        self.cache_dir.mkdir(parents=True, exist_ok=True) # 저장할 폴더 생성
+        
+        self.use_full_node_features = use_full_node_features
+        self.table = pd.read_csv(self.csv_path)
+        self.target_columns = tuple(target_columns)
+        self.complex_column = complex_column
+        self.metal_column = metal_column
+        self.ligand_columns = tuple(ligand_columns or ())
+        self.require_binding_markers = require_binding_markers
+
+        using_complex = complex_column is not None
+        using_fragments = metal_column is not None and bool(self.ligand_columns)
+        if using_complex == using_fragments:
+            raise ValueError(
+                "Specify exactly one input mode: complex_column, or "
+                "metal_column together with ligand_columns."
+            )
+
+        required = set(self.target_columns)
+        if using_complex:
+            required.add(str(complex_column))
+        else:
+            required.add(str(metal_column))
+            required.update(self.ligand_columns)
+        missing = required.difference(self.table.columns)
+        if missing:
+            raise KeyError(f"CSV columns are missing: {sorted(missing)}")
+
+        if (target_mean is None) != (target_std is None):
+            raise ValueError("target_mean and target_std must be supplied together.")
+        self.target_mean = (
+            None if target_mean is None else np.asarray(target_mean, dtype=np.float32)
+        )
+        self.target_std = (
+            None if target_std is None else np.asarray(target_std, dtype=np.float32)
+        )
+        if self.target_mean is not None:
+            expected = (len(self.target_columns),)
+            if self.target_mean.shape != expected or self.target_std.shape != expected:
+                raise ValueError(
+                    f"target_mean and target_std must have shape {expected}."
+                )
+            if np.any(self.target_std <= 0):
+                raise ValueError("Every target standard deviation must be positive.")
+
+        #  [핵심] 최초 실행 시에만 디스크에 그래프를 모두 빌드 및 저장합니다.
+        self._pre_process_and_save()
+
+    def __len__(self) -> int:
+        return len(self.table)
+
+    def _get_cache_path(self, index: int) -> Path:
+        """각 데이터별 고유한 파일 경로를 반환합니다."""
+        return self.cache_dir / f"graph_{index}.pt"
+
+    def _pre_process_and_save(self) -> None:
+        """데이터셋을 쭉 돌면서 디스크에 파일이 없으면 새로 생성해서 저장합니다."""
+        missing_count = 0
+        for index in tqdm(range(len(self.table))):
+            path = self._get_cache_path(index)
+            if not path.exists():
+                missing_count += 1
+                
+        if missing_count == 0:
+            print(f"[{self.csv_path.name}] 모든 캐시 파일이 이미 디스크에 존재합니다. 변환을 건너넙니다.")
+            return
+
+        print(f"[{self.csv_path.name}] 총 {missing_count}개의 새로운 그래프를 생성하여 디스크에 저장합니다...")
+        for index in range(len(self.table)):
+            path = self._get_cache_path(index)
+            if not path.exists():
+                graph = self._build_single_graph(index)
+                #  하드디스크에 .pt 파일로 저장 (메모리 방출)
+                torch.save(graph, path)
+        print(f"[{self.csv_path.name}] 디스크 캐싱 완료!")
+
+    def _complex_smiles(self, row: pd.Series) -> str:
+        if self.complex_column is not None:
+            value = row[self.complex_column]
+            if pd.isna(value):
+                raise ValueError("The complex SMILES cell is empty.")
+            return str(value)
+        assert self.metal_column is not None
+        return combine_fragments(row[self.metal_column], [row[column] for column in self.ligand_columns])
+
+    def _build_single_graph(self, index: int) -> Data:
+        """SMILES로부터 그래프 객체를 만드는 기존 로직"""
+        row = self.table.iloc[index]
+        whole_mol_smiles = self._complex_smiles(row)
+        graph = build_haptic_graph(
+            self.use_full_node_features,
+            whole_mol_smiles,
+            require_binding_markers=self.require_binding_markers,
+        )
+        target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
+        if self.target_mean is not None and self.target_std is not None:
+            target = (target - self.target_mean) / self.target_std
+        graph.y = torch.from_numpy(target).view(1, -1)
+        graph.sample_id = torch.tensor([index], dtype=torch.long)
+        return graph
+
+    def __getitem__(self, index: int) -> Data:
+        """DataLoader가 데이터를 요청할 때 디스크에서 해당 파일 하나만 슥 읽어서 반환합니다."""
+        path = self._get_cache_path(index)
+        graph = torch.load(path, weights_only=False) # 디스크에서 로드
+        return graph
+
+
 
 
 def target_statistics(

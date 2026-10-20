@@ -82,8 +82,9 @@ class Run_deep_Rf():
                 loss.backward()
                 self.optimizer.step()
 
-                train_out_all.append(out.detach().view(-1))
-                train_label_all.append(data_train_batch.y.detach().view(-1))
+                train_out_all.append(out.detach().view(-1, out.shape[-1]))
+                train_label_all.append(data_train_batch.y.detach().view(-1, data_train_batch.y.shape[-1]))
+
 
             train_out_all = torch.cat(train_out_all, dim=0)
             train_label_all = torch.cat(train_label_all, dim=0)
@@ -98,8 +99,10 @@ class Run_deep_Rf():
                     data_valid_batch = data_batch_valid.to(self.device)
                     pred = self.model(data_valid_batch)
 
-                    valid_out_all.append(pred.detach().view(-1))
-                    valid_label_all.append(data_valid_batch.y.detach().view(-1))
+
+                    valid_out_all.append(pred.detach().view(-1, out.shape[-1]))
+                    valid_label_all.append(data_valid_batch.y.detach().view(-1, data_valid_batch.y.shape[-1]))
+
 
             valid_out_all = torch.cat(valid_out_all, dim=0)
             valid_label_all = torch.cat(valid_label_all, dim=0)

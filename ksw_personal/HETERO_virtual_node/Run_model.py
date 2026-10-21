@@ -17,25 +17,16 @@ from tqdm.auto import tqdm
 import os
 
 
-def r2_score(preds, targets):
-    nan_mask = ~torch.isnan(targets)
-    preds = preds[nan_mask]
-    targets = targets[nan_mask]
-    mean = targets.mean()
-    ss_res = torch.sum((targets - preds) ** 2)
-    ss_tot = torch.sum((targets - mean) ** 2)
-    return 1 - (ss_res / (ss_tot + 1e-12))
-
-
 class Run_deep_Rf():
 
-    def __init__(self, device, relay, model, loss_fn, optimizer, scheduler, callback, log_path, last_ckpt_path, early_stopping=False, total_epoch = 1000):
+    def __init__(self, device, relay, model, loss_fn, loss_r2, optimizer, scheduler, callback, log_path, last_ckpt_path, early_stopping=False, total_epoch = 1000):
 
         # relay : True or False --> True 일 경우 이어서 학습
         self.device = device
         self.relay = relay
         self.model = model
         self.loss_fn = loss_fn
+        self.loss_r2 = loss_r2
         self.optimizer = optimizer
         self.scheduler = scheduler
         self.callback = callback
@@ -67,8 +58,6 @@ class Run_deep_Rf():
 
         for epoch in tqdm(range(self.start_epoch, self.total_epoch)):
             self.model.train()
-            train_out_all=[]
-            train_label_all=[]
             valid_out_all=[]
             valid_label_all=[]
 
@@ -82,25 +71,35 @@ class Run_deep_Rf():
                 loss.backward()
                 self.optimizer.step()
 
-                train_out_all.append(out.detach().view(-1, out.shape[-1]))
-                train_label_all.append(data_train_batch.y.detach().view(-1, data_train_batch.y.shape[-1]))
-
-
-            train_out_all = torch.cat(train_out_all, dim=0)
-            train_label_all = torch.cat(train_label_all, dim=0)
-            train_epoch_MAE = self.loss_fn(train_out_all, train_label_all, purpose = 'lookup')
-            self.error_log_train.append(train_epoch_MAE.item())
-            train_epoch_r2 = r2_score(train_out_all, train_label_all)
-            self.r2_log_train.append(train_epoch_r2.item())
+  
+            # Train 모드에서 수집한 예측값과 분리
+            # 종종 특정 상황(ex.초기 embedding레이어 transfer, head 파라미터는 초기화) dropout, batchnorm 때문에 같은 train set이라도 예측 성능이 굉장히 달라지므로
+            train_out_eval = []
+            train_label_eval = []
 
             self.model.eval()
             with torch.no_grad():
+
+                for data_batch_train in train_loader:
+                    data_train_batch = data_batch_train.to(self.device)
+                    out = self.model(data_train_batch)
+
+                    train_out_eval.append(out.detach().view(-1, out.shape[-1]))
+                    train_label_eval.append(data_train_batch.y.detach().view(-1, data_train_batch.y.shape[-1]))
+
+                train_out_eval = torch.cat(train_out_eval, dim=0)
+                train_label_eval = torch.cat(train_label_eval, dim=0)
+                train_epoch_MAE_eval = self.loss_fn(train_out_eval, train_label_eval, purpose='lookup')
+                self.error_log_train.append(train_epoch_MAE_eval.item())
+                train_epoch_r2_eval = self.loss_r2(train_out_eval, train_label_eval)
+                self.r2_log_train.append(train_epoch_r2_eval.item())
+
                 for data_batch_valid in valid_loader:
                     data_valid_batch = data_batch_valid.to(self.device)
                     pred = self.model(data_valid_batch)
 
 
-                    valid_out_all.append(pred.detach().view(-1, out.shape[-1]))
+                    valid_out_all.append(pred.detach().view(-1, pred.shape[-1]))
                     valid_label_all.append(data_valid_batch.y.detach().view(-1, data_valid_batch.y.shape[-1]))
 
 
@@ -108,7 +107,7 @@ class Run_deep_Rf():
             valid_label_all = torch.cat(valid_label_all, dim=0)
             valid_epoch_MAE = self.loss_fn(valid_out_all, valid_label_all, purpose = 'lookup')
             self.error_log_valid.append(valid_epoch_MAE.item())
-            valid_epoch_r2 = r2_score(valid_out_all, valid_label_all)
+            valid_epoch_r2 = self.loss_r2(valid_out_all, valid_label_all)
             self.r2_log_valid.append(valid_epoch_r2.item())
 
             # schedular

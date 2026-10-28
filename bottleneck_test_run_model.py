@@ -31,13 +31,14 @@ def r2_score(preds, targets):
 
 class Run_deep_Rf():
 
-    def __init__(self, device, relay, model, loss_fn, optimizer, scheduler, callback, log_path, last_ckpt_path, early_stopping=False, total_epoch = 1000):
+    def __init__(self, device, relay, model, loss_fn, loss_r2, optimizer, scheduler, callback, log_path, last_ckpt_path, early_stopping=False, total_epoch = 1000):
 
         # relay : True or False --> True 일 경우 이어서 학습
         self.device = device
         self.relay = relay
         self.model = model
         self.loss_fn = loss_fn
+        self.loss_r2 = loss_r2
         self.optimizer = optimizer
         self.scheduler = scheduler
         self.callback = callback
@@ -82,7 +83,8 @@ class Run_deep_Rf():
             epoch_start = time.perf_counter()
 ######################################################################################################################      
             self.model.train()
-            
+            train_out_all=[]
+            train_label_all=[]
             valid_out_all=[]
             valid_label_all=[]
 
@@ -129,7 +131,7 @@ class Run_deep_Rf():
             valid_label_all = torch.cat(valid_label_all, dim=0)
             valid_epoch_MAE = self.loss_fn(valid_out_all, valid_label_all, purpose = 'lookup')
             self.error_log_valid.append(valid_epoch_MAE.item())
-            valid_epoch_r2 = r2_score(valid_out_all, valid_label_all)
+            valid_epoch_r2 = self.loss_r2(valid_out_all, valid_label_all)
             self.r2_log_valid.append(valid_epoch_r2.item())
 
             # schedular

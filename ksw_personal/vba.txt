@@ -1,0 +1,325 @@
+Option Explicit
+
+Public Sub SearchGooglePatents()
+
+    Dim ws As Worksheet, db As Worksheet, res As Worksheet
+    Dim http As Object, dict As Object, seen As Object
+    Dim url As String, apiURL As String, query As String
+    Dim raw As String, block As String
+    Dim patentNo As String, patentTitle As String
+    Dim key As String
+    Dim pos As Long, startPos As Long, endPos As Long
+    Dim i As Long, r As Long, lastDB As Long
+    Dim dupCount As Long, missingTitle As Long
+
+    On Error GoTo ErrHandler
+
+    Set ws = ThisWorkbook.Worksheets("검색")
+    Set db = ThisWorkbook.Worksheets("patentDB")
+    Set res = GetSheet("검색결과")
+
+    url = Trim(CStr(ws.Range("B2").value))
+
+    If LCase(Left(url, 27)) <> _
+       "https://patents.google.com/" Then
+        MsgBox "Google Patents URL을 확인하세요."
+        Exit Sub
+    End If
+
+    If InStr(url, "?") = 0 Then
+        MsgBox "검색 조건이 없는 URL입니다."
+        Exit Sub
+    End If
+
+    query = Split(Split(url, "?")(1), "#")(0)
+
+    apiURL = "https://patents.google.com/xhr/query?url=" & _
+             Application.WorksheetFunction.EncodeURL(query)
+
+    ' 기존 DB 로딩
+    Set dict = CreateObject("Scripting.Dictionary")
+    dict.CompareMode = vbTextCompare
+
+    lastDB = db.Cells(db.Rows.Count, "A").End(xlUp).Row
+
+    For i = 2 To lastDB
+        key = NormalizeNo(CStr(db.Cells(i, "A").value))
+        If Len(key) > 0 Then dict(key) = True
+    Next i
+
+    Set seen = CreateObject("Scripting.Dictionary")
+    seen.CompareMode = vbTextCompare
+
+    ' HTTP 요청
+    Set http = CreateObject("MSXML2.ServerXMLHTTP.6.0")
+    http.setTimeouts 5000, 5000, 20000, 20000
+
+    http.Open "GET", apiURL, False
+    http.setRequestHeader "Accept", "application/json"
+    http.send
+
+    If http.Status <> 200 Then
+        MsgBox "HTTP 오류: " & http.Status
+        Exit Sub
+    End If
+
+    raw = http.responseText
+
+    If Left(LTrim(raw), 1) <> "{" Then
+        MsgBox "JSON 응답이 아닙니다."
+        Exit Sub
+    End If
+
+    ' 검색 결과의 첫 patent 객체 확인
+    pos = 1
+    startPos = FindPatentObject(raw, pos)
+
+    If startPos = 0 Then
+        MsgBox "patent 객체를 찾지 못했습니다." & vbCrLf & _
+               "Google Patents 응답 구조 확인 필요"
+        Exit Sub
+    End If
+
+    ' 출력 초기화
+    res.Cells.Clear
+
+    res.Range("A1:D1").value = _
+        Array("특허번호", "특허제목", "URL", "중복 여부")
+
+    r = 2
+    dupCount = 0
+    missingTitle = 0
+    pos = 1
+
+    Do
+        startPos = FindPatentObject(raw, pos)
+
+        If startPos = 0 Then Exit Do
+
+        endPos = FindClosingBrace(raw, startPos)
+
+        If endPos = 0 Then Exit Do
+
+        block = Mid(raw, startPos, endPos - startPos + 1)
+        pos = endPos + 1
+
+        ' 같은 객체 안에서 번호와 제목 추출
+        patentNo = JsonField(block, "publication_number")
+        patentTitle = JsonField(block, "title")
+
+        key = NormalizeNo(patentNo)
+
+        If Len(key) > 0 Then
+
+            If Not seen.Exists(key) Then
+
+                seen.Add key, True
+
+                res.Cells(r, 1).NumberFormat = "@"
+                res.Cells(r, 1).value = patentNo
+                res.Cells(r, 2).value = patentTitle
+
+                If Len(patentTitle) = 0 Then
+                    res.Cells(r, 2).value = "제목 확인 필요"
+                    missingTitle = missingTitle + 1
+                End If
+
+                res.Hyperlinks.Add _
+                    Anchor:=res.Cells(r, 3), _
+                    Address:="https://patents.google.com/patent/" & _
+                             key & "/en", _
+                    TextToDisplay:="특허 열기"
+
+                If dict.Exists(key) Then
+                    res.Cells(r, 4).value = "중복"
+                    res.Cells(r, 4).Interior.Color = _
+                        RGB(255, 180, 180)
+                    dupCount = dupCount + 1
+                Else
+                    res.Cells(r, 4).value = "신규"
+                    res.Cells(r, 4).Interior.Color = _
+                        RGB(210, 245, 210)
+                End If
+
+                r = r + 1
+
+            End If
+
+        End If
+
+    Loop
+
+    res.Rows(1).Font.Bold = True
+    res.Columns("A").ColumnWidth = 25
+    res.Columns("B").ColumnWidth = 65
+    res.Columns("C").ColumnWidth = 18
+    res.Columns("D").ColumnWidth = 15
+
+    If r > 2 Then
+        res.Range("A1:D" & r - 1).AutoFilter
+    End If
+
+    MsgBox "검색 완료" & vbCrLf & _
+           "특허 수: " & (r - 2) & vbCrLf & _
+           "중복: " & dupCount & vbCrLf & _
+           "제목 확인 필요: " & missingTitle
+
+    Exit Sub
+
+ErrHandler:
+    MsgBox "오류 " & Err.Number & vbCrLf & Err.Description
+
+End Sub
+
+
+' patent 객체의 시작 위치 탐색
+Private Function FindPatentObject( _
+    ByVal raw As String, ByVal fromPos As Long) As Long
+
+    Dim re As Object, matches As Object
+    Dim segment As String
+
+    Set re = CreateObject("VBScript.RegExp")
+    re.Pattern = """patent""\s*:\s*\{"
+    re.Global = False
+    re.IgnoreCase = True
+
+    segment = Mid(raw, fromPos)
+    Set matches = re.Execute(segment)
+
+    If matches.Count = 0 Then
+        FindPatentObject = 0
+    Else
+        FindPatentObject = fromPos + _
+            matches(0).FirstIndex + matches(0).Length - 1
+    End If
+
+End Function
+
+
+' JSON 객체의 닫는 중괄호 탐색
+Private Function FindClosingBrace( _
+    ByVal s As String, ByVal startPos As Long) As Long
+
+    Dim i As Long, depth As Long
+    Dim ch As String
+    Dim inString As Boolean
+    Dim escaped As Boolean
+
+    For i = startPos To Len(s)
+
+        ch = Mid(s, i, 1)
+
+        If inString Then
+
+            If escaped Then
+                escaped = False
+            ElseIf ch = "\" Then
+                escaped = True
+            ElseIf ch = """" Then
+                inString = False
+            End If
+
+        Else
+
+            Select Case ch
+                Case """"
+                    inString = True
+                Case "{"
+                    depth = depth + 1
+                Case "}"
+                    depth = depth - 1
+                    If depth = 0 Then
+                        FindClosingBrace = i
+                        Exit Function
+                    End If
+            End Select
+
+        End If
+
+    Next i
+
+    FindClosingBrace = 0
+
+End Function
+
+
+' 객체 내부의 문자열 필드 추출
+Private Function JsonField( _
+    ByVal block As String, ByVal fieldName As String) As String
+
+    Dim re As Object, matches As Object
+    Dim value As String
+
+    Set re = CreateObject("VBScript.RegExp")
+
+    re.Global = False
+    re.IgnoreCase = True
+    re.Pattern = """" & fieldName & _
+        """\s*:\s*""(([^""\\]|\\.)*)"""
+
+    Set matches = re.Execute(block)
+
+    If matches.Count = 0 Then
+        JsonField = ""
+        Exit Function
+    End If
+
+    value = matches(0).SubMatches(0)
+
+    ' 기본 JSON escape 처리
+    value = Replace(value, "\" & Chr(34), Chr(34))
+    value = Replace(value, "\/", "/")
+    value = Replace(value, "\n", " ")
+    value = Replace(value, "\r", " ")
+    value = Replace(value, "\t", " ")
+    value = Replace(value, "\\", "\")
+
+    JsonField = value
+
+End Function
+
+
+' 특허번호 정규화
+Private Function NormalizeNo(ByVal s As String) As String
+
+    Dim re As Object
+    Dim p As Long
+
+    s = UCase(Trim(s))
+
+    ' URL이 들어온 경우 특허번호 추출
+    p = InStr(1, s, "/PATENT/", vbTextCompare)
+
+    If p > 0 Then
+        s = Mid(s, p + Len("/PATENT/"))
+        s = Split(s, "/")(0)
+        s = Split(s, "?")(0)
+        s = Split(s, "#")(0)
+    End If
+
+    Set re = CreateObject("VBScript.RegExp")
+    re.Global = True
+    re.Pattern = "[^A-Z0-9]"
+
+    NormalizeNo = re.Replace(s, "")
+
+End Function
+
+
+Private Function GetSheet(ByVal sheetName As String) As Worksheet
+
+    On Error Resume Next
+    Set GetSheet = ThisWorkbook.Worksheets(sheetName)
+    On Error GoTo 0
+
+    If GetSheet Is Nothing Then
+        Set GetSheet = ThisWorkbook.Worksheets.Add
+        GetSheet.Name = sheetName
+    End If
+
+End Function
+
+
+
+

@@ -653,7 +653,8 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
     def __init__(
         self,
         csv_path: str | Path,
-        cache_dir: str | Path,          # 💡 반드시 연산 노드의 /scratch/유저이름/폴더 경로를 입력하세요!
+        cache_dir: str | Path,
+        learning: bool = True,    
         *,
         num_workers: Optional[int] = None, # 사용할 CPU 코어 개수
         use_full_node_features: bool = True,
@@ -670,8 +671,9 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
         self.csv_path = Path(csv_path)
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.learning = learning
         
-        # 💡 연산 노드(n072)의 코어 수에서 안전하게 5개를 뺀 최댓값을 기본값으로 인식
+        # 💡 연산 노드 코어 수에 맞춘 CPU 워커 개수 정의
         self.num_workers = num_workers if num_workers is not None else max(1, os.cpu_count() - 5)
         
         self.use_full_node_features = use_full_node_features
@@ -682,16 +684,34 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
         self.ligand_columns = tuple(ligand_columns or ())
         self.require_binding_markers = require_binding_markers
 
-        # --- [기존 예외 처리 로직] ---
+        # --- [예외 처리 및 컬럼 검증 로직] ---
         using_complex = complex_column is not None
         using_fragments = metal_column is not None and bool(self.ligand_columns)
         if using_complex == using_fragments:
             raise ValueError("Specify exactly one input mode.")
+            
+        required = set(self.target_columns) if self.learning else set()
+        if using_complex:
+            required.add(str(complex_column))
+        else:
+            required.add(str(metal_column))
+            required.update(self.ligand_columns)
+        missing = required.difference(self.table.columns)
+        if missing:
+            raise KeyError(f"CSV columns are missing: {sorted(missing)}")
+
         if (target_mean is None) != (target_std is None):
             raise ValueError("target_mean and target_std must be supplied together.")
         self.target_mean = None if target_mean is None else np.asarray(target_mean, dtype=np.float32)
         self.target_std = None if target_std is None else np.asarray(target_std, dtype=np.float32)
-        # ----------------------------------------
+        
+        if self.learning and self.target_mean is not None:
+            expected = (len(self.target_columns),)
+            if self.target_mean.shape != expected or self.target_std.shape != expected:
+                raise ValueError(f"target_mean and target_std must have shape {expected}.")
+            if np.any(self.target_std <= 0):
+                raise ValueError("Every target standard deviation must be positive.")
+        # ----------------------------------------------------
 
         # 최초 실행 시에만 멀티코어로 디스크에 개별 그래프 파일을 전량 빌드 및 저장합니다.
         self._pre_process_and_save()
@@ -700,19 +720,15 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
         return len(self.table)
 
     def _get_cache_path(self, index: int) -> Path:
-        """기존 원본 구조 그대로 각 데이터별 고유한 개별 파일 경로를 반환합니다."""
+        """각 데이터별 고유한 개별 파일 경로를 반환합니다."""
         return self.cache_dir / f"graph_{index}.pt"
 
     def _pre_process_and_save(self) -> None:
         """데이터셋을 만 개 단위 구역으로 쪼개서 누락된 낱개 파일들을 멀티코어로 생성합니다."""
         total_samples = len(self.table)
-        
-        # 멀티프로세스에 일감을 너무 잘게 쪼개어 던지면 접수 오버헤드가 더 큽니다.
-        # 따라서 만 개 구역 내에서 "디스크에 없는 파일만 골라 담아" 처리하도록 업무 단위를 설정합니다.
         batch_job_size = 10000
         total_jobs = (total_samples + batch_job_size - 1) // batch_job_size
 
-        # 생성해야 할 파일이 하나라도 있는지 전체 스캔
         missing_count = 0
         jobs_to_run = []
         
@@ -720,7 +736,6 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
             start_idx = job_idx * batch_job_size
             end_idx = min(start_idx + batch_job_size, total_samples)
             
-            # 해당 구역 안에서 디스크에 존재하지 않는 인덱스 수집
             missing_indices_in_job = []
             for idx in range(start_idx, end_idx):
                 if not self._get_cache_path(idx).exists():
@@ -728,7 +743,6 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
             
             if missing_indices_in_job:
                 missing_count += len(missing_indices_in_job)
-                # (구역 번호, 시작점, 결손 인덱스 리스트)를 장부에 등록
                 jobs_to_run.append((job_idx, start_idx, missing_indices_in_job))
 
         if missing_count == 0:
@@ -737,21 +751,20 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
 
         print(f"[{self.csv_path.name}] 총 {missing_count}개의 새로운 개별 그래프를 생성합니다... (Workers: {self.num_workers})")
         
-        # 멀티프로세싱 인력소 구동
         futures = {}
         with ProcessPoolExecutor(max_workers=self.num_workers) as executor:
             for job_idx, start_idx, missing_indices in jobs_to_run:
-                # 전체 테이블에서 딱 해당 구역에 필요한 데이터 조각만 잘라냅니다.
                 end_idx = start_idx + batch_job_size
                 sub_table = self.table.iloc[start_idx:min(end_idx, total_samples)]
                 
-                # 코어 하나에게 구역 장부(결손 리스트)와 데이터를 통째로 토스
+                # 💡 워커 함수 배포 시 learning 옵션 및 인자들 토스
                 job = executor.submit(
                     _worker_build_individual_files,
                     sub_table=sub_table,
                     start_idx=start_idx,
                     missing_indices=missing_indices,
                     cache_dir=self.cache_dir,
+                    learning=self.learning,     # 👈 대입 완료
                     use_full_node_features=self.use_full_node_features,
                     target_columns=self.target_columns,
                     complex_column=self.complex_column,
@@ -763,7 +776,6 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
                 )
                 futures[job] = job_idx
 
-            # 끝나는 순서대로 진동벨 추적 및 에러 핸들링
             for future in tqdm(as_completed(futures), total=len(futures), desc="Parallel Individual Caching"):
                 job_idx = futures[future]
                 try:
@@ -774,7 +786,7 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
             
         print(f"[{self.csv_path.name}] 개별 파일 디스크 캐싱 완료!")
 
-    def __getitem__(self, index: int) -> Data:
+    def __getitem__(self, index: int):
         """DataLoader가 요청할 때 디스크에서 해당 인덱스의 낱개 파일 딱 하나만 슥 읽어서 바로 반환합니다."""
         path = self._get_cache_path(index)
         graph = torch.load(path, weights_only=False)
@@ -785,8 +797,9 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
 def _worker_build_individual_files(
     sub_table: pd.DataFrame,
     start_idx: int,
-    missing_indices: list[int],
+    missing_indices: list,
     cache_dir: Path,
+    learning: bool,                     # 💡 learning 옵션 추가
     use_full_node_features: bool,
     target_columns: tuple,
     complex_column: Optional[str],
@@ -794,30 +807,27 @@ def _worker_build_individual_files(
     ligand_columns: tuple,
     target_mean: Optional[np.ndarray],
     target_std: Optional[np.ndarray],
-    require_binding_markers: bool
-) -> None:
-    """각 코어는 할당받은 구역 데이터 중, 디스크에 누락된 파일들만 골라 `graph_X.pt` 이름으로 낱낱이 저장합니다."""
+    require_binding_markers: bool,
+):
+    # 상위 스크립트나 외부 모듈에서 combine_fragments, build_haptic_graph를 정상 임포트했다고 가정합니다.
+    # (필요시 자식 프로세스 내부에서 경로 설정을 다시 수행할 수 있습니다.)
     
+    # 헬퍼 함수: 분자 fragment를 결합하거나 통짜 구조 파싱
     def _get_smiles(row: pd.Series) -> str:
         if complex_column is not None:
             value = row[complex_column]
-            if pd.isna(value): raise ValueError("The complex SMILES cell is empty.")
+            if pd.isna(value):
+                raise ValueError("The complex SMILES cell is empty.")
             return str(value)
         assert metal_column is not None
         return combine_fragments(row[metal_column], [row[col] for col in ligand_columns])
 
-    # 검색 최적화를 위해 리스트를 집합(set)으로 변환
-    missing_set = set(missing_indices)
-
-    # 전달받은 조각 테이블 순회
-    for i, (_, row) in enumerate(sub_table.iterrows()):
-        global_index = start_idx + i 
+    # 구역 내 결손된 인덱스만 루프 돌며 파일 생성
+    for idx in missing_indices:
+        # sub_table 내에서의 상대적 위치 계산
+        local_idx = idx - start_idx
+        row = sub_table.iloc[local_idx]
         
-        # 이미 디스크에 파일이 있는 인덱스라면 연산 스킵
-        if global_index not in missing_set:
-            continue
-            
-        # 1. 그래프 빌드
         whole_mol_smiles = _get_smiles(row)
         graph = build_haptic_graph(
             use_full_node_features,
@@ -825,17 +835,20 @@ def _worker_build_individual_files(
             require_binding_markers=require_binding_markers,
         )
         
-        # 2. 타겟 가공
-        target = row[list(target_columns)].to_numpy(dtype=np.float32)
-        if target_mean is not None and target_std is not None:
-            target = (target - target_mean) / target_std
+        # 💡 learning 옵션에 따른 타겟값 분기 처리
+        if learning:
+            target = row[list(target_columns)].to_numpy(dtype=np.float32)
+            if target_mean is not None and target_std is not None:
+                target = (target - target_mean) / target_std
+            graph.y = torch.from_numpy(target).view(1, -1)
+        else:
+            graph.y = None
             
-        graph.y = torch.from_numpy(target).view(1, -1)
-        graph.sample_id = torch.tensor([global_index], dtype=torch.long)
+        graph.sample_id = torch.tensor([idx], dtype=torch.long)
         
-        # 3. 💥 핵심: 청크로 묶지 않고 낱개 파일 경로로 다이렉트 저장
-        file_path = cache_dir / f"graph_{global_index}.pt"
-        torch.save(graph, file_path)
+        # 파일 저장
+        save_path = cache_dir / f"graph_{idx}.pt"
+        torch.save(graph, save_path)
 
 
 

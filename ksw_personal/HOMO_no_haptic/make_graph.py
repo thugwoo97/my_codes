@@ -409,6 +409,7 @@ class HapticGraphDataset(Dataset):
     def __init__(
         self,
         csv_path: str | Path,
+        learning: bool = True,
         *,
         use_full_node_features: bool = True,
         target_columns: Sequence[str] = ("HOMO", "LUMO"),
@@ -420,6 +421,7 @@ class HapticGraphDataset(Dataset):
         require_binding_markers: bool = True,
     ) -> None:
         self.csv_path = Path(csv_path)
+        self.learning = learning
         self.use_full_node_features = use_full_node_features
         self.table = pd.read_csv(self.csv_path)
         self.target_columns = tuple(target_columns)
@@ -436,7 +438,7 @@ class HapticGraphDataset(Dataset):
                 "metal_column together with ligand_columns."
             )
 
-        required = set(self.target_columns)
+        required = set(self.target_columns) if self.learning else set()
         if using_complex:
             required.add(str(complex_column))
         else:
@@ -485,10 +487,13 @@ class HapticGraphDataset(Dataset):
             whole_mol_smiles,
             require_binding_markers=self.require_binding_markers,
         )
-        target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
-        if self.target_mean is not None and self.target_std is not None:
-            target = (target - self.target_mean) / self.target_std
-        graph.y = torch.from_numpy(target).view(1, -1)
+        if self.learning:
+            target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
+            if self.target_mean is not None and self.target_std is not None:
+                target = (target - self.target_mean) / self.target_std
+            graph.y = torch.from_numpy(target).view(1, -1)
+        else:
+            graph.y = None
         graph.sample_id = torch.tensor([index], dtype=torch.long)
         return graph
 
@@ -504,6 +509,7 @@ class HapticGraphDataset_graph_to_disk(Dataset):
         self,
         csv_path: str | Path,
         cache_dir: str | Path,  #  그래프 파일들을 저장할 하드디스크 경로 추가
+        learning : bool = True,
         *,
         use_full_node_features: bool = True,
         target_columns: Sequence[str] = ("HOMO", "LUMO"),
@@ -520,6 +526,7 @@ class HapticGraphDataset_graph_to_disk(Dataset):
         self.csv_path = Path(csv_path)
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True) # 저장할 폴더 생성
+        self.learning = learning
         
         self.use_full_node_features = use_full_node_features
         self.table = pd.read_csv(self.csv_path)
@@ -537,7 +544,7 @@ class HapticGraphDataset_graph_to_disk(Dataset):
                 "metal_column together with ligand_columns."
             )
 
-        required = set(self.target_columns)
+        required = set(self.target_columns) if self.learning else set()
         if using_complex:
             required.add(str(complex_column))
         else:
@@ -575,25 +582,25 @@ class HapticGraphDataset_graph_to_disk(Dataset):
         return self.cache_dir / f"graph_{index}.pt"
 
     def _pre_process_and_save(self) -> None:
-        """데이터셋을 쭉 돌면서 디스크에 파일이 없으면 새로 생성해서 저장합니다."""
-        missing_count = 0
-        for index in tqdm(range(len(self.table))):
+        """2. 중복 루프를 제거하고 단일 루프 안에서 tqdm으로 효율적인 캐싱 진행"""
+        print(f"[{self.csv_path.name}] 디스크 캐시 상태 확인 및 그래프 생성 중...")
+        
+        # 전체 데이터 중 몇 개나 새로 만들어야 하는지 수치 추적용
+        created_count = 0
+        
+        for index in tqdm(range(len(self.table)), desc=f"Caching {self.csv_path.name}"):
             path = self._get_cache_path(index)
-            if not path.exists():
-                missing_count += 1
-                
-        if missing_count == 0:
-            print(f"[{self.csv_path.name}] 모든 캐시 파일이 이미 디스크에 존재합니다. 변환을 건너넙니다.")
-            return
-
-        print(f"[{self.csv_path.name}] 총 {missing_count}개의 새로운 그래프를 생성하여 디스크에 저장합니다...")
-        for index in range(len(self.table)):
-            path = self._get_cache_path(index)
+            
+            # 디스크에 파일이 없는 경우에만 새로 만들어서 저장
             if not path.exists():
                 graph = self._build_single_graph(index)
-                #  하드디스크에 .pt 파일로 저장 (메모리 방출)
                 torch.save(graph, path)
-        print(f"[{self.csv_path.name}] 디스크 캐싱 완료!")
+                created_count += 1
+                
+        if created_count == 0:
+            print(f"[{self.csv_path.name}] 모든 캐시 파일이 이미 디스크에 존재합니다. 변환을 건너넙니다.")
+        else:
+            print(f"[{self.csv_path.name}] 총 {created_count}개의 새로운 그래프를 생성하여 디스크에 저장 완료!")
 
     def _complex_smiles(self, row: pd.Series) -> str:
         if self.complex_column is not None:
@@ -613,10 +620,13 @@ class HapticGraphDataset_graph_to_disk(Dataset):
             whole_mol_smiles,
             require_binding_markers=self.require_binding_markers,
         )
-        target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
-        if self.target_mean is not None and self.target_std is not None:
-            target = (target - self.target_mean) / self.target_std
-        graph.y = torch.from_numpy(target).view(1, -1)
+        if self.learning:
+            target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
+            if self.target_mean is not None and self.target_std is not None:
+                target = (target - self.target_mean) / self.target_std
+            graph.y = torch.from_numpy(target).view(1, -1)
+        else:
+            graph.y = None
         graph.sample_id = torch.tensor([index], dtype=torch.long)
         return graph
 

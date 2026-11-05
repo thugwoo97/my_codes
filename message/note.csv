@@ -5,7 +5,7 @@ MOSES CharRNN — Autoregressive RNN, MOSES (ZINC 유래), 미확인, 매우 높
 GraphINVENT2 — Graph GNN Autoregressive, GDB-13 / 자체 DB, 미확인, 높음
 HierVAE / HGraph2Graph — Hierarchical Graph VAE, ChEMBL, O, 높음
 MoLeR — Motif 기반 Graph VAE, GuacaMol 형식 SMILES, O, 높음
-MolHF — Graph Normalizing Flow ZINC250K / Polymer, O (외부 링크), 중간
+MolHF — Graph Normalizing Flow, ZINC250K / Polymer, O (외부 링크), 중간
 DiGress — Discrete Graph Diffusion, QM9 / MOSES / GuacaMol, 일부/접근 불확실, 높음
 EDM — E(3)-Equivariant 3D Diffusion, QM9 / GEOM-Drugs, 일부, 높음 (3D)
 FlowMol3 — 3D Flow Matching, GEOM-Drugs / QM9, O, 높음 (3D)

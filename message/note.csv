@@ -1,5 +1,5 @@
  방식, 학습 데이터, 공개 가중치, 벤치마킹 우선도
-REINVENT4 — SMILES RNN/Transformer + RL ChEMBL / 자체 SMILES, O, 매우 높음
+REINVENT4 — SMILES RNN/Transformer + RL, ChEMBL / 자체 SMILES, O, 매우 높음
 DrugEx — RNN, Transformer + RL, Papyrus / 자체 SMILES, O (모델별 상이), 매우 높음
 MOSES CharRNN — Autoregressive RNN, MOSES (ZINC 유래), 미확인, 매우 높음
 GraphINVENT2 — Graph GNN Autoregressive, GDB-13 / 자체 DB, 미확인, 높음

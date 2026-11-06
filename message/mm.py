@@ -65,10 +65,10 @@ def profile_pipeline(
 
 
 
-# 측정 루프 안에서, 각 배치의 시간을 기록
-print(
-    f"Batch {i:3d} | "
-    f"Loading: {(t1-t0)*1000:8.2f} ms | "
-    f"Transfer: {(t2-t1)*1000:6.2f} ms | "
-    f"Training: {(t3-t2)*1000:6.2f} ms"
-)
+=== Pipeline Profiling ===
+DataLoader  : mean=106.90 ms | p95=554.92 ms
+CPU_to_GPU  : mean=0.71 ms | p95=1.06 ms
+Training    : mean=74.38 ms | p95=301.99 ms
+Batch   8 | Loading:   -15.45 ms | Transfer:   0.34 ms | Training:  15.10 ms
+
+Total: 181.99 ms/step

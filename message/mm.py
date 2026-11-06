@@ -61,3 +61,14 @@ def profile_pipeline(
 
     total = sum(np.mean(v) for v in results.values())
     print(f"\nTotal: {total:.2f} ms/step")
+
+
+
+
+
+=== Pipeline Profiling ===
+DataLoader  : mean=102.88 ms | p95=533.98 ms
+CPU_to_GPU  : mean=0.68 ms | p95=0.91 ms
+Training    : mean=21.20 ms | p95=24.68 ms
+
+Total: 124.76 ms/step

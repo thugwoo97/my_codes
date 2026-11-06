@@ -1,0 +1,11 @@
+모델 / GitHub 생성 대상 핵심 알고리즘
+1. PolyRL⁠ A. 반복단위 RNN, GPT, LLaMA + RL
+2. PolyGen (TRI-AMDD)⁠ A. 반복단위 GPT / Diffusion
+3. OMG / Molecule Chef⁠ A. 반복단위·반응물 VAE / Reaction-aware
+4. Polymer Generative Benchmark⁠ A. 반복단위 RNN, VAE, GAN, GNN
+5. PolyTAO / PolySea⁠ A. 반복단위 T5 Transformer
+6. Inverse Copolymer Design⁠ B. 공중합체 조성·구조 Graph-to-String VAE
+7. poly-topoGNN-VAE⁠ B. 사슬 토폴로지 Graph VAE
+8. PolyConf⁠ C. 전체 사슬 3D Autoregressive + Diffusion
+9. PolyConFM⁠ A + C. 설계·3D Foundation Model / Diffusion
+10. polymerVAE⁠ C. 고분자 Conformation Distance-based VAE

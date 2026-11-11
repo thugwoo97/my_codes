@@ -490,6 +490,144 @@ class HapticGraphDataset(Dataset):
         graph.sample_id = torch.tensor([index], dtype=torch.long)
         return graph
 
+class HapticGraphDataset_InMemory(InMemoryDataset):
+    """CPU RAM(In-Memory) 기반의 PyTorch Geometric 데이터셋.
+    
+    디스크 캐싱 없이 최초 1회 전체 그래프를 메모리에 빌드하여 상주시킵니다.
+    시작 전 예상 RAM 소모량을 안내하고 사용자의 동의를 받습니다.
+    """
+
+    def __init__(
+        self,
+        csv_path: str | Path,
+        learning: bool = True,
+        *,
+        use_full_node_features: bool = True,
+        target_columns: Sequence[str] = ("HOMO", "LUMO"),
+        complex_column: Optional[str] = None,
+        metal_column: Optional[str] = None,
+        ligand_columns: Optional[Sequence[str]] = None,
+        target_mean: Optional[Sequence[float]] = None,
+        target_std: Optional[Sequence[float]] = None,
+        require_binding_markers: bool = True,
+    ) -> None:
+        
+        self.csv_path = Path(csv_path)
+        self.learning = learning
+        self.use_full_node_features = use_full_node_features
+        self.table = pd.read_csv(self.csv_path)
+        self.target_columns = tuple(target_columns)
+        self.complex_column = complex_column
+        self.metal_column = metal_column
+        self.ligand_columns = tuple(ligand_columns or ())
+        self.require_binding_markers = require_binding_markers
+
+        # --- [유효성 검사 블록] ---
+        using_complex = complex_column is not None
+        using_fragments = metal_column is not None and bool(self.ligand_columns)
+        if using_complex == using_fragments:
+            raise ValueError(
+                "Specify exactly one input mode: complex_column, or "
+                "metal_column together with ligand_columns."
+            )
+
+        required = set(self.target_columns) if self.learning else set()
+        if using_complex:
+            required.add(str(complex_column))
+        else:
+            required.add(str(metal_column))
+            required.update(self.ligand_columns)
+        missing = required.difference(self.table.columns)
+        if missing:
+            raise KeyError(f"CSV columns are missing: {sorted(missing)}")
+
+        if (target_mean is None) != (target_std is None):
+            raise ValueError("target_mean and target_std must be supplied together.")
+        self.target_mean = (
+            None if target_mean is None else np.asarray(target_mean, dtype=np.float32)
+        )
+        self.target_std = (
+            None if target_std is None else np.asarray(target_std, dtype=np.float32)
+        )
+        if self.learning and self.target_mean is not None:
+            expected = (len(self.target_columns),)
+            if self.target_mean.shape != expected or self.target_std.shape != expected:
+                raise ValueError(f"target_mean and target_std must have shape {expected}.")
+            if np.any(self.target_std <= 0):
+                raise ValueError("Every target standard deviation must be positive.")
+        # ---------------------------
+
+        # 1. RAM 사용량 예측 및 사용자 인터랙션 인터페이스 수행
+        self._check_ram_and_confirm()
+
+        # 2. 부모 클래스(InMemoryDataset) 초기화 진행 (경로는 불필요하므로 None 처리)
+        super().__init__(root=None, transform=None, pre_transform=None)
+
+        # 3. 그래프 전체 빌드 및 메모리 적재
+        self.data, self.slices = self._build_all_graphs_in_memory()
+
+    def _check_ram_and_confirm(self) -> None:
+        """그래프당 평균 크기를 가정한 후 필요한 대략적인 RAM 크기를 체크하고 동의를 받음"""
+        total_samples = len(self.table)
+        
+        # 일반적인 분자 그래프의 Data 객체 1개당 파이썬 오버헤드 포함 약 25KB ~ 40KB 할당량 예측 가정
+        # (피처 크기가 매우 크다면 이 상수를 높여 조절할 수 있습니다)
+        estimated_bytes_per_graph = 35 * 1024 
+        estimated_total_bytes = total_samples * estimated_bytes_per_graph
+        estimated_total_mb = estimated_total_bytes / (1024 * 1024)
+        
+        print("\n" + "="*50)
+        print(f"   [ RAM 사용량 사전 점검 ]")
+        print(f" - 대상 데이터셋: {self.csv_path.name}")
+        print(f" - 전체 그래프 개수: {total_samples:,} 개")
+        print(f" - 예상 필요 CPU RAM 메모리: 약 {estimated_total_mb:.2f} MB")
+        print("="*50)
+        
+        user_input = input("위 용량의 그래프들을 RAM에 직접 로드하고 진행하시겠습니까? (y/n): ").strip().lower()
+        if user_input != 'y':
+            print("작업이 사용자에 의해 취소되었습니다. 프로그램을 종료합니다.")
+            sys.exit(0)
+        print("작업 승인됨. 그래프 메모리 빌드를 진행합니다...\n")
+
+    def _build_all_graphs_in_memory(self):
+        """전체 데이터를 리스트로 빌드한 후 InMemoryDataset 포맷으로 변환"""
+        data_list = []
+        
+        for index in tqdm(range(len(self.table)), desc=f"Loading {self.csv_path.name} to RAM"):
+            graph = self._build_single_graph(index)
+            data_list.append(graph)
+            
+        # PyG InMemoryDataset의 핵심: 리스트를 하나의 커다란 텐서 메모리 덩어리와 슬라이스 딕셔너리로 압축
+        return self.collate(data_list)
+
+    def _complex_smiles(self, row: pd.Series) -> str:
+        if self.complex_column is not None:
+            value = row[self.complex_column]
+            if pd.isna(value):
+                raise ValueError("The complex SMILES cell is empty.")
+            return str(value)
+        assert self.metal_column is not None
+        return combine_fragments(row[self.metal_column], [row[column] for column in self.ligand_columns])
+
+    def _build_single_graph(self, index: int) -> Data:
+        """SMILES로부터 그래프 객체를 만드는 기존 로직 동일"""
+        row = self.table.iloc[index]
+        whole_mol_smiles = self._complex_smiles(row)
+        graph = build_haptic_graph(
+            self.use_full_node_features,
+            whole_mol_smiles,
+            require_binding_markers=self.require_binding_markers,
+        )
+        if self.learning:
+            target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
+            if self.target_mean is not None and self.target_std is not None:
+                target = (target - self.target_mean) / self.target_std
+            graph.y = torch.from_numpy(target).view(1, -1)
+        else:
+            graph.y = None
+        graph.sample_id = torch.tensor([index], dtype=torch.long)
+        return graph
+
 
 class HapticGraphDataset_graph_to_disk(Dataset):
     """하드디스크(Disk-cached) 기반의 PyTorch Geometric 데이터셋.

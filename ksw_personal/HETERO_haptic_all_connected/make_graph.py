@@ -128,38 +128,45 @@ def build_haptic_graph(
     return graph
 
 
+def _build_sample_graph(dataset, index: int) -> Data:
+    """dataset의 index번째 행을 haptic edge가 반영된 그래프(+타겟)로 변환."""
+    row = dataset.table.iloc[index]
+    whole_mol_smiles = dataset._complex_smiles(row)
+    graph = build_haptic_graph(
+        dataset.use_full_node_features,
+        whole_mol_smiles,
+        require_binding_markers=dataset.require_binding_markers,
+    )
+
+    if dataset.learning:
+        target = row[list(dataset.target_columns)].to_numpy(dtype=np.float32)
+        if dataset.target_mean is not None and dataset.target_std is not None:
+            target = (target - dataset.target_mean) / dataset.target_std
+        graph.y = torch.from_numpy(target).view(1, -1)
+    else:
+        graph.y = None
+
+    graph.sample_id = torch.tensor([index], dtype=torch.long)
+    return graph
+
+
 class HapticGraphDataset(_base_make_graph.HapticGraphDataset):
-    """부모 클래스의 기본값을 그대로 흡수하는 가장 완벽한 구조"""
+    def __getitem__(self, index: int) -> Data:
+        return _build_sample_graph(self, index)
 
-    def __init__(self, **kwargs):
-        # 1. 먼저 부모 생성자에게 주머니를 통째로 던집니다.
-        #    외부에서 지정을 안 했으면 부모가 알아서 자신의 기본값(예: True)으로 세팅할 것이고,
-        #    외부에서 learning=False를 줬으면 부모 방에 False가 저장됩니다.
-        super().__init__(**kwargs)
-        
-        # 2. 💡 [핵심] 부모가 열심히 세팅해 놓은 값을 자식 방으로 슥 복사해 옵니다.
-        self.learning = super().learning
 
-    def __getitem__(self, index: int):
-        row = self.table.iloc[index]
-        whole_mol_smiles = self._complex_smiles(row)
-        graph = build_haptic_graph(
-            self.use_full_node_features,
-            whole_mol_smiles,
-            require_binding_markers=self.require_binding_markers,
-        )
+class HapticGraphDataset_InMemory(_base_make_graph.HapticGraphDataset_InMemory):
+    # 부모 __init__ 안에서 _build_all_graphs_in_memory -> _build_single_graph가
+    # 호출되므로, 이 메서드만 바꾸면 RAM에 올라가는 그래프가 haptic 버전이 된다.
+    def _build_single_graph(self, index: int) -> Data:
+        return _build_sample_graph(self, index)
 
-        if self.learning:
-            target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
-            if self.target_mean is not None and self.target_std is not None:
-                target = (target - self.target_mean) / self.target_std
-            graph.y = torch.from_numpy(target).view(1, -1)
-        else:
-            graph.y = None
 
-        graph.sample_id = torch.tensor([index], dtype=torch.long)
-        return graph
-
+class HapticGraphDataset_graph_to_disk(_base_make_graph.HapticGraphDataset_graph_to_disk):
+    # cache_dir에 이미 graph_{index}.pt가 있으면 재생성하지 않으므로,
+    # HOMO_no_haptic 버전 캐시와 같은 폴더를 쓰면 haptic edge가 반영되지 않는다.
+    def _build_single_graph(self, index: int) -> Data:
+        return _build_sample_graph(self, index)
 
 
 __all__ = [
@@ -167,6 +174,7 @@ __all__ = [
     "EDGE_metal_ligand",
     "EDGE_HAPTIC",
     "HapticGraphDataset",
+    "HapticGraphDataset_InMemory",
     "HapticGraphDataset_graph_to_disk",
     "METAL_ATOMIC_NUMBERS",
     "METAL_SYMBOLS",

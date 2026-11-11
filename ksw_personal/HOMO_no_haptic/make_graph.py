@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import sys
 from typing import Optional, Sequence
 
 import numpy as np
@@ -26,7 +27,7 @@ import pandas as pd
 import torch
 from rdkit import Chem
 from torch.utils.data import Dataset
-from torch_geometric.data import Data
+from torch_geometric.data import Data, InMemoryDataset
 from tqdm import tqdm
 
 

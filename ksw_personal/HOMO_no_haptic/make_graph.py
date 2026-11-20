@@ -11,6 +11,17 @@ eta-5 cyclopentadienyl-like fragment, all five ring atoms are marked::
 Dummy atoms are removed.  Their neighbouring atoms are then connected directly
 to the single metal atom.  An eta-n ligand therefore creates n metal-ligand
 edges.  Only atomic numbers are used as node input features.
+
+Dissociation markers
+--------------------
+A dummy atom with atom map number 777 (``[*:777]``) marks an atom whose bond
+was dissociated.  Such markers are removed from the RDKit molecule itself
+(atom and bonds) before any node feature is computed, and the last column of
+``x`` is 1 for atoms that were bonded to a ``[*:777]`` marker, otherwise 0.
+This applies to both the complex-SMILES and the fragment-SMILES inputs::
+
+    CC(=O)O[*:777]                       # single connected molecule
+    [Fe+2].*c1c(*)c(*)c(*)c1*.[*:777]C   # fragments
 """
 
 
@@ -58,6 +69,9 @@ METAL_SYMBOLS = frozenset(
 
 EDGE_COVALENT = 0
 EDGE_metal_ligand = 1
+
+DISSOCIATION_MARKER_MAP_NUM = 777
+_DISSOCIATION_SITE_PROP = "_dissociation_site"
 
 
 
@@ -183,6 +197,67 @@ def _parse_unsanitized(smiles: str) -> Chem.Mol:
     return mol
 
 
+def _is_dissociation_marker(atom: Chem.Atom) -> bool:
+    return atom.GetAtomicNum() == 0 and atom.GetAtomMapNum() == DISSOCIATION_MARKER_MAP_NUM
+
+
+def _remove_dissociation_markers(mol: Chem.Mol) -> tuple[Chem.Mol, list[int], int]:
+    """Delete every ``[*:777]`` atom (and its bonds) from ``mol``.
+
+    Returns the stripped molecule, a 0/1 flag per atom of the stripped molecule
+    (1 = was bonded to a ``[*:777]`` marker) and the number of removed markers.
+    """
+    marker_indices = [atom.GetIdx() for atom in mol.GetAtoms() if _is_dissociation_marker(atom)]
+    if not marker_indices:
+        return mol, [0] * mol.GetNumAtoms(), 0
+
+    rwmol = Chem.RWMol(mol)
+    for marker_idx in marker_indices:
+        for neighbour in rwmol.GetAtomWithIdx(marker_idx).GetNeighbors():
+            if not _is_dissociation_marker(neighbour):
+                neighbour.SetBoolProp(_DISSOCIATION_SITE_PROP, True)
+    # RemoveAtom이 뒤쪽 원자 인덱스를 당기므로, 큰 인덱스부터 지운다.
+    for marker_idx in sorted(marker_indices, reverse=True):
+        rwmol.RemoveAtom(marker_idx)
+
+    stripped = rwmol.GetMol()
+    flags = [int(atom.HasProp(_DISSOCIATION_SITE_PROP)) for atom in stripped.GetAtoms()]
+    return stripped, flags, len(marker_indices)
+
+
+def _build_atom_feature(
+    full_node_features: bool,
+    mol: Chem.Mol,
+    atom_indices: Optional[Sequence[int]],
+    atomic_numbers: torch.Tensor,
+    dissociation_flags: Sequence[int],
+) -> torch.Tensor:
+    if full_node_features:
+        base = torch.tensor(make_node_feature(mol, atom_indices), dtype=torch.float)
+    else:
+        base = atomic_numbers.view(-1, 1).to(dtype=torch.float)
+    dissociation = torch.tensor(dissociation_flags, dtype=torch.float).view(-1, 1)
+    return torch.cat([base, dissociation], dim=1)
+
+
+def _edges_to_tensors(
+    directed_edges: dict[tuple[int, int], tuple[float, int]],
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    sorted_edges = sorted(directed_edges)
+    if not sorted_edges:
+        return (
+            torch.empty((2, 0), dtype=torch.long),
+            torch.empty((0, 2), dtype=torch.float),
+            torch.empty((0,), dtype=torch.long),
+        )
+    edge_index = torch.tensor(sorted_edges, dtype=torch.long).t().contiguous()
+    edge_attr = torch.tensor(
+        [directed_edges[edge] for edge in sorted_edges], dtype=torch.float
+    )
+    edge_type = edge_attr[:, 1].to(dtype=torch.long)
+    return edge_index, edge_attr, edge_type
+
+
 def build_haptic_graph(
     full_node_features: bool,
     complex_smiles: str,
@@ -193,15 +268,20 @@ def build_haptic_graph(
 
     ``edge_attr`` has two columns: ``[bond_order, is_coordination]``.
     ``edge_type`` is 0 for an intraligand/covalent edge and 1 for a direct
-    metal-ligand coordination edge.
+    metal-ligand coordination edge.  The last column of ``x`` is the
+    dissociation-site flag (bonded to a ``[*:777]`` marker).
     """
-    mol = _parse_unsanitized(str(complex_smiles).strip())
+    complex_smiles = str(complex_smiles).strip()
+    mol = _parse_unsanitized(complex_smiles)
+    mol, dissociation_flags, num_dissociation_markers = _remove_dissociation_markers(mol)
+    has_binding_markers = any(atom.GetAtomicNum() == 0 for atom in mol.GetAtoms())
 
 ##############
 
     # 이미 하나의 연결된 그래프라면 금속 및 '*' 마커를 전혀 검사하지 않고,
     # SMILES에 명시된 원자와 결합을 그대로 PyG 그래프로 변환한다.
-    if "." not in complex_smiles and "*" not in complex_smiles:
+    # ([*:777] 해리 마커는 위에서 이미 mol에서 제거되었으므로 이 판단에 영향을 주지 않는다.)
+    if "." not in complex_smiles and not has_binding_markers:
         num_atoms = mol.GetNumAtoms()
 
         atomic_numbers = torch.tensor(
@@ -221,33 +301,11 @@ def build_haptic_graph(
             directed_edges[(begin, end)] = (bond_order, is_metal_ligand_bond)
             directed_edges[(end, begin)] = (bond_order, is_metal_ligand_bond)
 
-        sorted_edges = sorted(directed_edges)
+        edge_index, edge_attr, edge_type = _edges_to_tensors(directed_edges)
 
-        if sorted_edges:
-            edge_index = (
-                torch.tensor(sorted_edges, dtype=torch.long)
-                .t()
-                .contiguous()
-            )
-            edge_attr = torch.tensor(
-                [directed_edges[edge] for edge in sorted_edges],
-                dtype=torch.float,
-            )
-
-            edge_type = edge_attr[:, 1].to(dtype=torch.long)
-
-        else:
-            edge_index = torch.empty((2, 0), dtype=torch.long)
-            edge_attr = torch.empty((0, 2), dtype=torch.float)
-            edge_type = torch.empty((0,), dtype=torch.long)
-
-        if full_node_features:
-            atom_feature = torch.tensor(
-                make_node_feature(mol),
-                dtype=torch.float,
-            )
-        else:
-            atom_feature = atomic_numbers.view(-1, 1).to(dtype=torch.float)
+        atom_feature = _build_atom_feature(
+            full_node_features, mol, None, atomic_numbers, dissociation_flags
+        )
 
         # 이 분기에서는 binding/metal 개념을 사용하지 않는다.
         binding_mask = torch.zeros(num_atoms, dtype=torch.bool)
@@ -261,8 +319,10 @@ def build_haptic_graph(
             edge_type=edge_type,
             binding_mask=binding_mask,
             metal_mask=metal_mask,
+            dissociation_mask=torch.tensor(dissociation_flags, dtype=torch.bool),
             num_binding_atoms=torch.tensor([0], dtype=torch.long),
             num_dummy_markers=torch.tensor([0], dtype=torch.long),
+            num_dissociation_markers=torch.tensor([num_dissociation_markers], dtype=torch.long),
         )
 
     
@@ -335,17 +395,7 @@ def build_haptic_graph(
         directed_edges[(metal_idx, ligand_idx)] = (1.0, EDGE_metal_ligand)
         directed_edges[(ligand_idx, metal_idx)] = (1.0, EDGE_metal_ligand)
 
-    sorted_edges = sorted(directed_edges)
-    if sorted_edges:
-        edge_index = torch.tensor(sorted_edges, dtype=torch.long).t().contiguous()
-        edge_attr = torch.tensor(
-            [directed_edges[edge] for edge in sorted_edges], dtype=torch.float
-        )
-        edge_type = edge_attr[:, 1].to(dtype=torch.long)
-    else:
-        edge_index = torch.empty((2, 0), dtype=torch.long)
-        edge_attr = torch.empty((0, 2), dtype=torch.float)
-        edge_type = torch.empty((0,), dtype=torch.long)
+    edge_index, edge_attr, edge_type = _edges_to_tensors(directed_edges)
 
     binding_mask = torch.zeros(len(real_old_indices), dtype=torch.bool)
     if binding_indices:
@@ -353,18 +403,17 @@ def build_haptic_graph(
     metal_mask = torch.zeros(len(real_old_indices), dtype=torch.bool)
     metal_mask[metal_idx] = True
 
-    if full_node_features==True:
-        atom_feature = torch.tensor(
-            make_node_feature(mol, real_old_indices),
-            dtype=torch.float,
-        )
-    else:
-        atom_feature = atomic_numbers.view(-1, 1).to(dtype=torch.float)
+    real_dissociation_flags = [dissociation_flags[idx] for idx in real_old_indices]
+
+    # 결합 '*' 마커는 결합차수 보존을 위해 mol에 남겨둔 채 피쳐를 구하고(atom_indices로 제외),
+    # [*:777] 해리 마커는 이미 mol에서 완전히 제거된 상태다.
+    atom_feature = _build_atom_feature(
+        full_node_features, mol, real_old_indices, atomic_numbers, real_dissociation_flags
+    )
 
     return Data(
         # x is retained for normal PyG compatibility --> torch.float
         # z is convenient for an embedding layer. --> nn.embding은 정수 인덱스
-        # Both contain atomic number only.
         x=atom_feature,
         z=atomic_numbers,
         edge_index=edge_index,
@@ -372,8 +421,10 @@ def build_haptic_graph(
         edge_type=edge_type,
         binding_mask=binding_mask,
         metal_mask=metal_mask,
+        dissociation_mask=torch.tensor(real_dissociation_flags, dtype=torch.bool),
         num_binding_atoms=torch.tensor([len(binding_indices)], dtype=torch.long),
         num_dummy_markers=torch.tensor([dummy_count], dtype=torch.long),
+        num_dissociation_markers=torch.tensor([num_dissociation_markers], dtype=torch.long),
     )
 
 
@@ -392,27 +443,68 @@ def combine_fragments(metal_smiles: object, ligand_smiles: Sequence[object]) -> 
     return ".".join(fragments)
 
 
-class HapticGraphDataset(Dataset):
-    """CSV-backed graph dataset for HOMO/LUMO or other regression targets.
+def _row_complex_smiles(
+    row: pd.Series,
+    complex_column: Optional[str],
+    metal_column: Optional[str],
+    ligand_columns: Sequence[str],
+) -> str:
+    if complex_column is not None:
+        value = row[complex_column]
+        if pd.isna(value):
+            raise ValueError("The complex SMILES cell is empty.")
+        return str(value)
+    assert metal_column is not None
+    return combine_fragments(row[metal_column], [row[column] for column in ligand_columns])
 
-    Choose either ``complex_column`` or ``metal_column`` + ``ligand_columns``.
-    Targets are standardised only when both ``target_mean`` and ``target_std``
-    are provided. NaN targets are preserved for masked multi-task loss.
-    """
 
-    def __init__(
+def _graph_from_row(
+    row: pd.Series,
+    index: int,
+    *,
+    learning: bool,
+    use_full_node_features: bool,
+    target_columns: Sequence[str],
+    complex_column: Optional[str],
+    metal_column: Optional[str],
+    ligand_columns: Sequence[str],
+    target_mean: Optional[np.ndarray],
+    target_std: Optional[np.ndarray],
+    require_binding_markers: bool,
+) -> Data:
+    """Build one graph from a CSV row and attach (standardised) targets."""
+    whole_mol_smiles = _row_complex_smiles(row, complex_column, metal_column, ligand_columns)
+    graph = build_haptic_graph(
+        use_full_node_features,
+        whole_mol_smiles,
+        require_binding_markers=require_binding_markers,
+    )
+    if learning:
+        target = row[list(target_columns)].to_numpy(dtype=np.float32)
+        if target_mean is not None and target_std is not None:
+            target = (target - target_mean) / target_std
+        graph.y = torch.from_numpy(target).view(1, -1)
+    else:
+        graph.y = None
+    graph.sample_id = torch.tensor([index], dtype=torch.long)
+    return graph
+
+
+class _HapticGraphDatasetBase:
+    """Shared CSV loading/validation and per-row graph building for every dataset class."""
+
+    def _setup_common(
         self,
         csv_path: str | Path,
-        learning: bool = True,
-        *,
-        use_full_node_features: bool = True,
-        target_columns: Sequence[str] = ("HOMO", "LUMO"),
-        complex_column: Optional[str] = None,
-        metal_column: Optional[str] = None,
-        ligand_columns: Optional[Sequence[str]] = None,
-        target_mean: Optional[Sequence[float]] = None,
-        target_std: Optional[Sequence[float]] = None,
-        require_binding_markers: bool = True,
+        learning: bool,
+        use_full_node_features: bool,
+        target_columns: Sequence[str],
+        complex_column: Optional[str],
+        metal_column: Optional[str],
+        ligand_columns: Optional[Sequence[str]],
+        target_mean: Optional[Sequence[float]],
+        target_std: Optional[Sequence[float]],
+        require_binding_markers: bool,
     ) -> None:
         self.csv_path = Path(csv_path)
         self.learning = learning
@@ -459,39 +551,64 @@ class HapticGraphDataset(Dataset):
             if np.any(self.target_std <= 0):
                 raise ValueError("Every target standard deviation must be positive.")
 
+    def _graph_kwargs(self) -> dict:
+        return dict(
+            learning=self.learning,
+            use_full_node_features=self.use_full_node_features,
+            target_columns=self.target_columns,
+            complex_column=self.complex_column,
+            metal_column=self.metal_column,
+            ligand_columns=self.ligand_columns,
+            target_mean=self.target_mean,
+            target_std=self.target_std,
+            require_binding_markers=self.require_binding_markers,
+        )
+
+    def _complex_smiles(self, row: pd.Series) -> str:
+        return _row_complex_smiles(
+            row, self.complex_column, self.metal_column, self.ligand_columns
+        )
+
+    def _build_single_graph(self, index: int) -> Data:
+        """SMILES로부터 그래프 객체를 만드는 기존 로직"""
+        return _graph_from_row(self.table.iloc[index], index, **self._graph_kwargs())
+
     def __len__(self) -> int:
         return len(self.table)
 
-    def _complex_smiles(self, row: pd.Series) -> str:
-        if self.complex_column is not None:
-            value = row[self.complex_column]
-            if pd.isna(value):
-                raise ValueError("The complex SMILES cell is empty.")
-            return str(value)
-        assert self.metal_column is not None
-        return combine_fragments(
-            row[self.metal_column], [row[column] for column in self.ligand_columns]
+
+class HapticGraphDataset(_HapticGraphDatasetBase, Dataset):
+    """CSV-backed graph dataset for HOMO/LUMO or other regression targets.
+
+    Choose either ``complex_column`` or ``metal_column`` + ``ligand_columns``.
+    Targets are standardised only when both ``target_mean`` and ``target_std``
+    are provided. NaN targets are preserved for masked multi-task loss.
+    """
+
+    def __init__(
+        self,
+        csv_path: str | Path,
+        learning: bool = True,
+        *,
+        use_full_node_features: bool = True,
+        target_columns: Sequence[str] = ("HOMO", "LUMO"),
+        complex_column: Optional[str] = None,
+        metal_column: Optional[str] = None,
+        ligand_columns: Optional[Sequence[str]] = None,
+        target_mean: Optional[Sequence[float]] = None,
+        target_std: Optional[Sequence[float]] = None,
+        require_binding_markers: bool = True,
+    ) -> None:
+        self._setup_common(
+            csv_path, learning, use_full_node_features, target_columns,
+            complex_column, metal_column, ligand_columns,
+            target_mean, target_std, require_binding_markers,
         )
 
     def __getitem__(self, index: int) -> Data:
-        row = self.table.iloc[index]
-        whole_mol_smiles = self._complex_smiles(row)
-        graph = build_haptic_graph(
-            self.use_full_node_features,
-            whole_mol_smiles,
-            require_binding_markers=self.require_binding_markers,
-        )
-        if self.learning:
-            target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
-            if self.target_mean is not None and self.target_std is not None:
-                target = (target - self.target_mean) / self.target_std
-            graph.y = torch.from_numpy(target).view(1, -1)
-        else:
-            graph.y = None
-        graph.sample_id = torch.tensor([index], dtype=torch.long)
-        return graph
+        return self._build_single_graph(index)
 
-class HapticGraphDataset_InMemory(InMemoryDataset):
+class HapticGraphDataset_InMemory(_HapticGraphDatasetBase, InMemoryDataset):
     """CPU RAM(In-Memory) 기반의 PyTorch Geometric 데이터셋.
     
     디스크 캐싱 없이 최초 1회 전체 그래프를 메모리에 빌드하여 상주시킵니다.
@@ -512,51 +629,11 @@ class HapticGraphDataset_InMemory(InMemoryDataset):
         target_std: Optional[Sequence[float]] = None,
         require_binding_markers: bool = True,
     ) -> None:
-        
-        self.csv_path = Path(csv_path)
-        self.learning = learning
-        self.use_full_node_features = use_full_node_features
-        self.table = pd.read_csv(self.csv_path)
-        self.target_columns = tuple(target_columns)
-        self.complex_column = complex_column
-        self.metal_column = metal_column
-        self.ligand_columns = tuple(ligand_columns or ())
-        self.require_binding_markers = require_binding_markers
-
-        # --- [유효성 검사 블록] ---
-        using_complex = complex_column is not None
-        using_fragments = metal_column is not None and bool(self.ligand_columns)
-        if using_complex == using_fragments:
-            raise ValueError(
-                "Specify exactly one input mode: complex_column, or "
-                "metal_column together with ligand_columns."
-            )
-
-        required = set(self.target_columns) if self.learning else set()
-        if using_complex:
-            required.add(str(complex_column))
-        else:
-            required.add(str(metal_column))
-            required.update(self.ligand_columns)
-        missing = required.difference(self.table.columns)
-        if missing:
-            raise KeyError(f"CSV columns are missing: {sorted(missing)}")
-
-        if (target_mean is None) != (target_std is None):
-            raise ValueError("target_mean and target_std must be supplied together.")
-        self.target_mean = (
-            None if target_mean is None else np.asarray(target_mean, dtype=np.float32)
+        self._setup_common(
+            csv_path, learning, use_full_node_features, target_columns,
+            complex_column, metal_column, ligand_columns,
+            target_mean, target_std, require_binding_markers,
         )
-        self.target_std = (
-            None if target_std is None else np.asarray(target_std, dtype=np.float32)
-        )
-        if self.learning and self.target_mean is not None:
-            expected = (len(self.target_columns),)
-            if self.target_mean.shape != expected or self.target_std.shape != expected:
-                raise ValueError(f"target_mean and target_std must have shape {expected}.")
-            if np.any(self.target_std <= 0):
-                raise ValueError("Every target standard deviation must be positive.")
-        # ---------------------------
 
         # 1. RAM 사용량 예측 및 사용자 인터랙션 인터페이스 수행
         self._check_ram_and_confirm()
@@ -566,6 +643,10 @@ class HapticGraphDataset_InMemory(InMemoryDataset):
 
         # 3. 그래프 전체 빌드 및 메모리 적재
         self.data, self.slices = self._build_all_graphs_in_memory()
+
+    # InMemoryDataset.len()은 slices 기반이므로, Base의 __len__(CSV 행 수) 대신 PyG 방식을 따른다.
+    def __len__(self) -> int:
+        return InMemoryDataset.__len__(self)
 
     def _check_ram_and_confirm(self) -> None:
         """그래프당 평균 크기를 가정한 후 필요한 대략적인 RAM 크기를 체크하고 동의를 받음"""
@@ -601,36 +682,8 @@ class HapticGraphDataset_InMemory(InMemoryDataset):
         # PyG InMemoryDataset의 핵심: 리스트를 하나의 커다란 텐서 메모리 덩어리와 슬라이스 딕셔너리로 압축
         return self.collate(data_list)
 
-    def _complex_smiles(self, row: pd.Series) -> str:
-        if self.complex_column is not None:
-            value = row[self.complex_column]
-            if pd.isna(value):
-                raise ValueError("The complex SMILES cell is empty.")
-            return str(value)
-        assert self.metal_column is not None
-        return combine_fragments(row[self.metal_column], [row[column] for column in self.ligand_columns])
 
-    def _build_single_graph(self, index: int) -> Data:
-        """SMILES로부터 그래프 객체를 만드는 기존 로직 동일"""
-        row = self.table.iloc[index]
-        whole_mol_smiles = self._complex_smiles(row)
-        graph = build_haptic_graph(
-            self.use_full_node_features,
-            whole_mol_smiles,
-            require_binding_markers=self.require_binding_markers,
-        )
-        if self.learning:
-            target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
-            if self.target_mean is not None and self.target_std is not None:
-                target = (target - self.target_mean) / self.target_std
-            graph.y = torch.from_numpy(target).view(1, -1)
-        else:
-            graph.y = None
-        graph.sample_id = torch.tensor([index], dtype=torch.long)
-        return graph
-
-
-class HapticGraphDataset_graph_to_disk(Dataset):
+class HapticGraphDataset_graph_to_disk(_HapticGraphDatasetBase, Dataset):
     """하드디스크(Disk-cached) 기반의 PyTorch Geometric 데이터셋.
     
     최초 1회만 그래프를 생성하여 지정된 디렉토리에 저장하고,
@@ -655,59 +708,16 @@ class HapticGraphDataset_graph_to_disk(Dataset):
         # 상위 클래스(Dataset) 초기화는 root 경로를 인자로 받지만, 여기선 간단히 래핑합니다.
         super().__init__()
         
-        self.csv_path = Path(csv_path)
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True) # 저장할 폴더 생성
-        self.learning = learning
-        
-        self.use_full_node_features = use_full_node_features
-        self.table = pd.read_csv(self.csv_path)
-        self.target_columns = tuple(target_columns)
-        self.complex_column = complex_column
-        self.metal_column = metal_column
-        self.ligand_columns = tuple(ligand_columns or ())
-        self.require_binding_markers = require_binding_markers
-
-        using_complex = complex_column is not None
-        using_fragments = metal_column is not None and bool(self.ligand_columns)
-        if using_complex == using_fragments:
-            raise ValueError(
-                "Specify exactly one input mode: complex_column, or "
-                "metal_column together with ligand_columns."
-            )
-
-        required = set(self.target_columns) if self.learning else set()
-        if using_complex:
-            required.add(str(complex_column))
-        else:
-            required.add(str(metal_column))
-            required.update(self.ligand_columns)
-        missing = required.difference(self.table.columns)
-        if missing:
-            raise KeyError(f"CSV columns are missing: {sorted(missing)}")
-
-        if (target_mean is None) != (target_std is None):
-            raise ValueError("target_mean and target_std must be supplied together.")
-        self.target_mean = (
-            None if target_mean is None else np.asarray(target_mean, dtype=np.float32)
+        self._setup_common(
+            csv_path, learning, use_full_node_features, target_columns,
+            complex_column, metal_column, ligand_columns,
+            target_mean, target_std, require_binding_markers,
         )
-        self.target_std = (
-            None if target_std is None else np.asarray(target_std, dtype=np.float32)
-        )
-        if self.learning and self.target_mean is not None:
-            expected = (len(self.target_columns),)
-            if self.target_mean.shape != expected or self.target_std.shape != expected:
-                raise ValueError(
-                    f"target_mean and target_std must have shape {expected}."
-                )
-            if np.any(self.target_std <= 0):
-                raise ValueError("Every target standard deviation must be positive.")
 
         #  [핵심] 최초 실행 시에만 디스크에 그래프를 모두 빌드 및 저장합니다.
         self._pre_process_and_save()
-
-    def __len__(self) -> int:
-        return len(self.table)
 
     def _get_cache_path(self, index: int) -> Path:
         """각 데이터별 고유한 파일 경로를 반환합니다."""
@@ -734,34 +744,6 @@ class HapticGraphDataset_graph_to_disk(Dataset):
         else:
             print(f"[{self.csv_path.name}] 총 {created_count}개의 새로운 그래프를 생성하여 디스크에 저장 완료!")
 
-    def _complex_smiles(self, row: pd.Series) -> str:
-        if self.complex_column is not None:
-            value = row[self.complex_column]
-            if pd.isna(value):
-                raise ValueError("The complex SMILES cell is empty.")
-            return str(value)
-        assert self.metal_column is not None
-        return combine_fragments(row[self.metal_column], [row[column] for column in self.ligand_columns])
-
-    def _build_single_graph(self, index: int) -> Data:
-        """SMILES로부터 그래프 객체를 만드는 기존 로직"""
-        row = self.table.iloc[index]
-        whole_mol_smiles = self._complex_smiles(row)
-        graph = build_haptic_graph(
-            self.use_full_node_features,
-            whole_mol_smiles,
-            require_binding_markers=self.require_binding_markers,
-        )
-        if self.learning:
-            target = row[list(self.target_columns)].to_numpy(dtype=np.float32)
-            if self.target_mean is not None and self.target_std is not None:
-                target = (target - self.target_mean) / self.target_std
-            graph.y = torch.from_numpy(target).view(1, -1)
-        else:
-            graph.y = None
-        graph.sample_id = torch.tensor([index], dtype=torch.long)
-        return graph
-
     def __getitem__(self, index: int) -> Data:
         """DataLoader가 데이터를 요청할 때 디스크에서 해당 파일 하나만 슥 읽어서 반환합니다."""
         path = self._get_cache_path(index)
@@ -769,17 +751,17 @@ class HapticGraphDataset_graph_to_disk(Dataset):
         return graph
 
 
-
 import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 
-class HapticGraphDataset_graph_to_disk_multicore(Dataset):
+class HapticGraphDataset_graph_to_disk_multicore(HapticGraphDataset_graph_to_disk):
     """하드디스크(낱개 저장) 기반의 멀티코어 병렬 처리 PyTorch Geometric 데이터셋.
     
     각 데이터(분자)마다 1개의 독립된 .pt 파일을 생성합니다.
     초기 캐싱 경로를 연산 노드의 /scratch 디스크로 지정하고 폴더를 열지 않으면 렉이 없습니다.
     학습 시 DataLoader의 멀티코어(num_workers > 0)를 최대 전력으로 쓸 수 있어 GPU 가동률이 극대화됩니다.
+    캐시 경로/로드 방식은 HapticGraphDataset_graph_to_disk와 동일하고, 캐싱 단계만 병렬화한다.
     """
 
     def __init__(
@@ -798,62 +780,21 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
         target_std: Optional[Sequence[float]] = None,
         require_binding_markers: bool = True,
     ) -> None:
-        super().__init__()
-        
-        self.csv_path = Path(csv_path)
-        self.cache_dir = Path(cache_dir)
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        self.learning = learning
-        
-        # 💡 연산 노드 코어 수에 맞춘 CPU 워커 개수 정의
+        # 💡 연산 노드 코어 수에 맞춘 CPU 워커 개수 정의 (부모 __init__이 _pre_process_and_save를 호출하므로 먼저 설정)
         self.num_workers = num_workers if num_workers is not None else max(1, os.cpu_count() - 5)
-        
-        self.use_full_node_features = use_full_node_features
-        self.table = pd.read_csv(self.csv_path)
-        self.target_columns = tuple(target_columns)
-        self.complex_column = complex_column
-        self.metal_column = metal_column
-        self.ligand_columns = tuple(ligand_columns or ())
-        self.require_binding_markers = require_binding_markers
-
-        # --- [예외 처리 및 컬럼 검증 로직] ---
-        using_complex = complex_column is not None
-        using_fragments = metal_column is not None and bool(self.ligand_columns)
-        if using_complex == using_fragments:
-            raise ValueError("Specify exactly one input mode.")
-            
-        required = set(self.target_columns) if self.learning else set()
-        if using_complex:
-            required.add(str(complex_column))
-        else:
-            required.add(str(metal_column))
-            required.update(self.ligand_columns)
-        missing = required.difference(self.table.columns)
-        if missing:
-            raise KeyError(f"CSV columns are missing: {sorted(missing)}")
-
-        if (target_mean is None) != (target_std is None):
-            raise ValueError("target_mean and target_std must be supplied together.")
-        self.target_mean = None if target_mean is None else np.asarray(target_mean, dtype=np.float32)
-        self.target_std = None if target_std is None else np.asarray(target_std, dtype=np.float32)
-        
-        if self.learning and self.target_mean is not None:
-            expected = (len(self.target_columns),)
-            if self.target_mean.shape != expected or self.target_std.shape != expected:
-                raise ValueError(f"target_mean and target_std must have shape {expected}.")
-            if np.any(self.target_std <= 0):
-                raise ValueError("Every target standard deviation must be positive.")
-        # ----------------------------------------------------
-
-        # 최초 실행 시에만 멀티코어로 디스크에 개별 그래프 파일을 전량 빌드 및 저장합니다.
-        self._pre_process_and_save()
-
-    def __len__(self) -> int:
-        return len(self.table)
-
-    def _get_cache_path(self, index: int) -> Path:
-        """각 데이터별 고유한 개별 파일 경로를 반환합니다."""
-        return self.cache_dir / f"graph_{index}.pt"
+        super().__init__(
+            csv_path,
+            cache_dir,
+            learning,
+            use_full_node_features=use_full_node_features,
+            target_columns=target_columns,
+            complex_column=complex_column,
+            metal_column=metal_column,
+            ligand_columns=ligand_columns,
+            target_mean=target_mean,
+            target_std=target_std,
+            require_binding_markers=require_binding_markers,
+        )
 
     def _pre_process_and_save(self) -> None:
         """데이터셋을 만 개 단위 구역으로 쪼개서 누락된 낱개 파일들을 멀티코어로 생성합니다."""
@@ -889,22 +830,13 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
                 end_idx = start_idx + batch_job_size
                 sub_table = self.table.iloc[start_idx:min(end_idx, total_samples)]
                 
-                # 💡 워커 함수 배포 시 learning 옵션 및 인자들 토스
                 job = executor.submit(
                     _worker_build_individual_files,
                     sub_table=sub_table,
                     start_idx=start_idx,
                     missing_indices=missing_indices,
                     cache_dir=self.cache_dir,
-                    learning=self.learning,     # 👈 대입 완료
-                    use_full_node_features=self.use_full_node_features,
-                    target_columns=self.target_columns,
-                    complex_column=self.complex_column,
-                    metal_column=self.metal_column,
-                    ligand_columns=self.ligand_columns,
-                    target_mean=self.target_mean,
-                    target_std=self.target_std,
-                    require_binding_markers=self.require_binding_markers
+                    **self._graph_kwargs(),
                 )
                 futures[job] = job_idx
 
@@ -917,12 +849,6 @@ class HapticGraphDataset_graph_to_disk_multicore(Dataset):
                     raise e
             
         print(f"[{self.csv_path.name}] 개별 파일 디스크 캐싱 완료!")
-
-    def __getitem__(self, index: int):
-        """DataLoader가 요청할 때 디스크에서 해당 인덱스의 낱개 파일 딱 하나만 슥 읽어서 바로 반환합니다."""
-        path = self._get_cache_path(index)
-        graph = torch.load(path, weights_only=False)
-        return graph
 
 
 # --- 💡 멀티프로세싱 최상위 워커 함수 (클래스 바깥에 독립된 전역 상태로 존재) ---
@@ -941,46 +867,24 @@ def _worker_build_individual_files(
     target_std: Optional[np.ndarray],
     require_binding_markers: bool,
 ):
-    # 상위 스크립트나 외부 모듈에서 combine_fragments, build_haptic_graph를 정상 임포트했다고 가정합니다.
-    # (필요시 자식 프로세스 내부에서 경로 설정을 다시 수행할 수 있습니다.)
-    
-    # 헬퍼 함수: 분자 fragment를 결합하거나 통짜 구조 파싱
-    def _get_smiles(row: pd.Series) -> str:
-        if complex_column is not None:
-            value = row[complex_column]
-            if pd.isna(value):
-                raise ValueError("The complex SMILES cell is empty.")
-            return str(value)
-        assert metal_column is not None
-        return combine_fragments(row[metal_column], [row[col] for col in ligand_columns])
-
     # 구역 내 결손된 인덱스만 루프 돌며 파일 생성
     for idx in missing_indices:
         # sub_table 내에서의 상대적 위치 계산
-        local_idx = idx - start_idx
-        row = sub_table.iloc[local_idx]
-        
-        whole_mol_smiles = _get_smiles(row)
-        graph = build_haptic_graph(
-            use_full_node_features,
-            whole_mol_smiles,
+        row = sub_table.iloc[idx - start_idx]
+        graph = _graph_from_row(
+            row,
+            idx,
+            learning=learning,
+            use_full_node_features=use_full_node_features,
+            target_columns=target_columns,
+            complex_column=complex_column,
+            metal_column=metal_column,
+            ligand_columns=ligand_columns,
+            target_mean=target_mean,
+            target_std=target_std,
             require_binding_markers=require_binding_markers,
         )
-        
-        # 💡 learning 옵션에 따른 타겟값 분기 처리
-        if learning:
-            target = row[list(target_columns)].to_numpy(dtype=np.float32)
-            if target_mean is not None and target_std is not None:
-                target = (target - target_mean) / target_std
-            graph.y = torch.from_numpy(target).view(1, -1)
-        else:
-            graph.y = None
-            
-        graph.sample_id = torch.tensor([idx], dtype=torch.long)
-        
-        # 파일 저장
-        save_path = cache_dir / f"graph_{idx}.pt"
-        torch.save(graph, save_path)
+        torch.save(graph, cache_dir / f"graph_{idx}.pt")
 
 
 

@@ -203,6 +203,13 @@ def build_haptic_graph(
         ],
         dim=0,
     )
+    graph.dissociation_mask = torch.cat(
+        [
+        graph.dissociation_mask,
+        torch.zeros(num_virtual_nodes, dtype=torch.bool),
+        ],
+    dim=0,
+    )
     graph.virtual_node_mask = torch.cat(
         [
             torch.zeros(num_original_nodes, dtype=torch.bool),

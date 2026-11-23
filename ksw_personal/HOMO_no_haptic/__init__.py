@@ -4,7 +4,7 @@ from .make_graph import (HapticGraphDataset,
                          combine_fragments)
 
 from .callback import Callback
-from .loss_function.py import custom_loss
+from .loss_function import custom_loss
 from .Run_models import Run_deep_Rf
 from .set_seed import set_seed
 

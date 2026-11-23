@@ -14,14 +14,13 @@ edges.  Only atomic numbers are used as node input features.
 
 Dissociation markers
 --------------------
-A dummy atom with atom map number 777 (``[*:777]``) marks an atom whose bond
-was dissociated.  Such markers are removed from the RDKit molecule itself
-(atom and bonds) before any node feature is computed, and the last column of
-``x`` is 1 for atoms that were bonded to a ``[*:777]`` marker, otherwise 0.
-This applies to both the complex-SMILES and the fragment-SMILES inputs::
+An atom with atom map number 777 (e.g. ``[O:777]``) is itself a dissociating
+atom.  It is a real atom, so the molecule and graph are left unchanged; only
+the last column of ``x`` is 1 for such atoms, otherwise 0.  This applies to
+both the complex-SMILES and the fragment-SMILES inputs::
 
-    CC(=O)O[*:777]                       # single connected molecule
-    [Fe+2].*c1c(*)c(*)c(*)c1*.[*:777]C   # fragments
+    CC(=O)[O:777]                        # single connected molecule
+    [Fe+2].*c1c(*)c(*)c(*)c1*.[CH3:777]C  # fragments
 """
 
 
@@ -71,7 +70,6 @@ EDGE_COVALENT = 0
 EDGE_metal_ligand = 1
 
 DISSOCIATION_MARKER_MAP_NUM = 777
-_DISSOCIATION_SITE_PROP = "_dissociation_site"
 
 
 
@@ -197,32 +195,17 @@ def _parse_unsanitized(smiles: str) -> Chem.Mol:
     return mol
 
 
-def _is_dissociation_marker(atom: Chem.Atom) -> bool:
-    return atom.GetAtomicNum() == 0 and atom.GetAtomMapNum() == DISSOCIATION_MARKER_MAP_NUM
+def _is_dissociation_atom(atom: Chem.Atom) -> bool:
+    return atom.GetAtomMapNum() == DISSOCIATION_MARKER_MAP_NUM
 
 
-def _remove_dissociation_markers(mol: Chem.Mol) -> tuple[Chem.Mol, list[int], int]:
-    """Delete every ``[*:777]`` atom (and its bonds) from ``mol``.
+def _find_dissociation_atoms(mol: Chem.Mol) -> tuple[list[int], int]:
+    """Flag every atom whose atom map number is 777; ``mol`` is not modified.
 
-    Returns the stripped molecule, a 0/1 flag per atom of the stripped molecule
-    (1 = was bonded to a ``[*:777]`` marker) and the number of removed markers.
+    Returns a 0/1 flag per atom of ``mol`` and the number of flagged atoms.
     """
-    marker_indices = [atom.GetIdx() for atom in mol.GetAtoms() if _is_dissociation_marker(atom)]
-    if not marker_indices:
-        return mol, [0] * mol.GetNumAtoms(), 0
-
-    rwmol = Chem.RWMol(mol)
-    for marker_idx in marker_indices:
-        for neighbour in rwmol.GetAtomWithIdx(marker_idx).GetNeighbors():
-            if not _is_dissociation_marker(neighbour):
-                neighbour.SetBoolProp(_DISSOCIATION_SITE_PROP, True)
-    # RemoveAtom이 뒤쪽 원자 인덱스를 당기므로, 큰 인덱스부터 지운다.
-    for marker_idx in sorted(marker_indices, reverse=True):
-        rwmol.RemoveAtom(marker_idx)
-
-    stripped = rwmol.GetMol()
-    flags = [int(atom.HasProp(_DISSOCIATION_SITE_PROP)) for atom in stripped.GetAtoms()]
-    return stripped, flags, len(marker_indices)
+    flags = [int(_is_dissociation_atom(atom)) for atom in mol.GetAtoms()]
+    return flags, sum(flags)
 
 
 def _build_atom_feature(
@@ -269,18 +252,17 @@ def build_haptic_graph(
     ``edge_attr`` has two columns: ``[bond_order, is_coordination]``.
     ``edge_type`` is 0 for an intraligand/covalent edge and 1 for a direct
     metal-ligand coordination edge.  The last column of ``x`` is the
-    dissociation-site flag (bonded to a ``[*:777]`` marker).
+    dissociation flag (atom map number 777).
     """
     complex_smiles = str(complex_smiles).strip()
     mol = _parse_unsanitized(complex_smiles)
-    mol, dissociation_flags, num_dissociation_markers = _remove_dissociation_markers(mol)
+    dissociation_flags, num_dissociation_markers = _find_dissociation_atoms(mol)
     has_binding_markers = any(atom.GetAtomicNum() == 0 for atom in mol.GetAtoms())
 
 ##############
 
     # 이미 하나의 연결된 그래프라면 금속 및 '*' 마커를 전혀 검사하지 않고,
     # SMILES에 명시된 원자와 결합을 그대로 PyG 그래프로 변환한다.
-    # ([*:777] 해리 마커는 위에서 이미 mol에서 제거되었으므로 이 판단에 영향을 주지 않는다.)
     if "." not in complex_smiles and not has_binding_markers:
         num_atoms = mol.GetNumAtoms()
 
@@ -405,8 +387,7 @@ def build_haptic_graph(
 
     real_dissociation_flags = [dissociation_flags[idx] for idx in real_old_indices]
 
-    # 결합 '*' 마커는 결합차수 보존을 위해 mol에 남겨둔 채 피쳐를 구하고(atom_indices로 제외),
-    # [*:777] 해리 마커는 이미 mol에서 완전히 제거된 상태다.
+    # 결합 '*' 마커는 결합차수 보존을 위해 mol에 남겨둔 채 피쳐를 구한다(atom_indices로 제외).
     atom_feature = _build_atom_feature(
         full_node_features, mol, real_old_indices, atomic_numbers, real_dissociation_flags
     )

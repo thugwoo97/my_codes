@@ -1,4 +1,5 @@
 
+
 import os
 import itertools
 import csv
@@ -8,6 +9,30 @@ from rdkit import Chem, RDLogger
 from tqdm import tqdm
 
 RDLogger.DisableLog('rdApp.warning')
+
+
+METAL_ATOMIC_NUMBERS = frozenset(
+    {
+        3, 4, 11, 12, 13, 19, 20,
+        
+        # --- [사용자 추가 원소 및 엄밀한 화학적 분류 주석] ---
+        32,  # Ge (저마늄): 엄밀히는 '준금속(Metalloid)'으로 분류됨
+        34,  # Se (셀레늄): 엄밀히는 반응성이 풍부한 '비금속(Non-metal)'으로 분류됨
+        52,  # Te (텔루륨): 엄밀히는 '준금속(Metalloid)'으로 분류됨
+        # -----------------------------------------------------
+
+        *range(21, 32),       # Sc(21) ~ Zn(31) -> Ti(22, 전이금속) 포함
+        37, 38, 
+        *range(39, 52),       # Y(39) ~ Te(52) -> Zr(40, 전이금속) 포함
+        55, 56, 
+        *range(57, 85),       # La(57) ~ Po(84) -> Hf(72, 전이금속) 포함
+        87, 88, 
+        *range(89, 113),
+    }
+)
+
+
+
 
 
 # ============================================================
@@ -30,6 +55,50 @@ def mark_dummy_neighbor_atommap(smiles, atommap_num=777):
                 neighbor.SetAtomMapNum(atommap_num)
 
     return Chem.MolToSmiles(mol, canonical=True)
+
+
+def mark_metalcore_atommap(smiles, atommap_num=777):
+    """
+    SMILES의 모든 dummy atom(*)을 찾아
+    이웃 원자의 AtomMapNum을 777로 설정한다.
+    """
+    mol = Chem.MolFromSmiles(smiles)
+
+    if mol is None:
+        raise ValueError(f"Invalid SMILES: {smiles}")
+
+    for atom in mol.GetAtoms():
+        if atom.GetAtomicNum() in METAL_ATOMIC_NUMBERS:
+            atom.SetAtomMapNum(atommap_num)
+
+    return Chem.MolToSmiles(mol, canonical=True)
+
+
+'''
+def mark_metal_neighbor_atommap_for_chelate_type(smiles, atommap_num=777):
+    """
+    SMILES의 중심금속을 찾아
+    이웃 원자의 AtomMapNum을 777로 설정한다.
+
+    현재 설정된 코어들은 중심 원자 중심으로 대칭이므로 어디든 하나만 777표기하면 된다
+    """
+    mol = Chem.MolFromSmiles(smiles)
+
+    if mol is None:
+        raise ValueError(f"Invalid SMILES: {smiles}")
+
+    for atom in mol.GetAtoms():
+        if atom.GetAtomicNum() in METAL_ATOMIC_NUMBERS:
+            for neighbor in atom.GetNeighbors():
+                neighbor.SetAtomMapNum(atommap_num)
+                return Chem.MolToSmiles(mol, canonical=True)
+
+    return Chem.MolToSmiles(mol, canonical=True)
+
+'''
+
+
+
 
 
 # ============================================================
@@ -450,3 +519,17 @@ def generate_combinatorial_library(
         f"\n모든 작업 완료! 총 {total_generated_rows:,}개 분자가 "
         f"{file_part_idx}개 파일로 저장되었습니다."
     )
+
+
+
+
+
+
+
+
+
+
+
+
+
+

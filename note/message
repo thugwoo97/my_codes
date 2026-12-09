@@ -1,0 +1,18 @@
+(defog) [swdj@n075 src]$ WANDB_ERROR_REPORTING=false CUDA_VISIBLE_DEVICES=3 python main.py +experiment=guacamol dataset=guacamol general.test_only="/home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt" general.gpus=1 general.wandb=offline general.final_model_samples_to_generate=100
+dMatplotlib is building the font cache; this may take a moment.
+Global seed set to 0
+Found rdkit, all good
+Error executing job with overrides: ['+experiment=guacamol', 'dataset=guacamol', 'general.test_only=/home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt', 'general.gpus=1', 'general.wandb=offline', 'general.final_model_samples_to_generate=100']
+Traceback (most recent call last):
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/main.py", line 82, in main
+    from metrics.molecular_metrics import (
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/metrics/molecular_metrics.py", line 9, in <module>
+    from analysis.rdkit_functions import compute_molecular_metrics
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/analysis/rdkit_functions.py", line 27, in <module>
+    import psi4
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/psi4/__init__.py", line 71, in <module>
+    from . import core
+ImportError: libint2.so.2: cannot open shared object file: No such file or directory
+
+Set the environment variable HYDRA_FULL_ERROR=1 for a complete stack trace.
+(defog) [swdj@n075 src]$ 

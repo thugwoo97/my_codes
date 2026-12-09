@@ -16,3 +16,16 @@ ImportError: libint2.so.2: cannot open shared object file: No such file or direc
 
 Set the environment variable HYDRA_FULL_ERROR=1 for a complete stack trace.
 (defog) [swdj@n075 src]$ 
+
+
+
+
+(defog) [swdj@n075 src]$ conda list | grep -E 'psi4|libint'
+libint                       2.14.1           full_h28c1ba3_100         conda-forge
+psi4                         1.9.1            py39h15c7115_7            conda-forge
+(defog) [swdj@n075 src]$ ls -l $CONDA_PREFIX/lib/libint*
+lrwxrwxrwx 1 swdj users        12 Dec  9 10:09 /home/1team/swdj/miniconda3/envs/defog/lib/libint2.so -> libint2.so.3
+-rwxr-xr-x 2 swdj users 409703640 Nov 14 19:26 /home/1team/swdj/miniconda3/envs/defog/lib/libint2.so.3
+(defog) [swdj@n075 src]$ ldd "$CONDA_PREFIX"/lib/python3.9/site-packages/psi4/core*.so | grep "not found"
+        libint2.so.2 => not found
+(defog) [swdj@n075 src]$ 

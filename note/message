@@ -1,14 +1,7 @@
-CUDA_VISIBLE_DEVICES=3 python main.py +experiment=guacamol dataset=guacamol general.test_only="/home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt" general.gpus=1 general.wandb=offline general.final_model_samples_to_generate=100
+(defog) [swdj@n075 src]$ CUDA_VISIBLE_DEVICES=3 python main.py +experiment=guacamol dataset=guacamol general.test_only="/home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt" general.gpus=1 general.wandb=offline general.final_model_samples_to_generate=100 train.batch_size = 128
+Error parsing override 'train.batch_size'
+missing EQUAL at '<EOF>'
+See https://hydra.cc/docs/1.2/advanced/override_grammar/basic for details
 
-You are using a CUDA device ('NVIDIA H200 NVL') that has Tensor Cores. To properly utilize them, you should set `torch.set_float32_matmul_precision('medium' | 'high')` which will trade-off precision for performance. For more details, read https://pytorch.org/docs/stable/generated/torch.set_float32_matmul_precision.html#torch.set_float32_matmul_precision
-Restoring states from the checkpoint path at /home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt
-/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/lightning_fabric/utilities/cloud_io.py:51: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
-  return torch.load(f, map_location=map_location)  # type: ignore[arg-type]
-LOCAL_RANK: 0 - CUDA_VISIBLE_DEVICES: [3]
-Loaded model weights from the checkpoint at /home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt
-Starting test...
-wandb: Tracking run with wandb version 0.15.4
-wandb: W&B syncing is set to `offline` in this directory.  
-wandb: Run `wandb online` or set WANDB_MODE=online to enable cloud syncing.
-Starting to sample
- 60%|████████████████████████████████▋                     | 605/1000 [01:17<01:12,  5.44it/s]
+Set the environment variable HYDRA_FULL_ERROR=1 for a complete stack trace.
+(defog) [swdj@n075 src]$ 

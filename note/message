@@ -1,7 +1,117 @@
-(defog) [swdj@n075 src]$ CUDA_VISIBLE_DEVICES=3 python main.py +experiment=guacamol dataset=guacamol general.test_only="/home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt" general.gpus=1 general.wandb=offline general.final_model_samples_to_generate=100 train.batch_size = 128
-Error parsing override 'train.batch_size'
-missing EQUAL at '<EOF>'
-See https://hydra.cc/docs/1.2/advanced/override_grammar/basic for details
+(defog) [swdj@n075 src]$ CUDA_VISIBLE_DEVICES=3 python main.py +experiment=guacamol dataset=guacamol general.test_only="/home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt" general.gpus=1 general.wandb=offline general.final_model_samples_to_generate=10000 train.batch_size=2560
+Global seed set to 0
+Found rdkit, all good
+PSI4 not available: libint2.so.2: cannot open shared object file: No such file or directory
+<frozen importlib._bootstrap>:228: RuntimeWarning: to-Python converter for std::pair<double, double> already registered; second conversion method ignored.
+/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch_geometric/data/dataset.py:208: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  if osp.exists(f) and torch.load(f) != _repr(self.pre_transform):
+/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch_geometric/data/dataset.py:216: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  if osp.exists(f) and torch.load(f) != _repr(self.pre_filter):
+/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/datasets/guacamol_dataset.py:82: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  self.data, self.slices = torch.load(self.processed_paths[self.file_idx])
+This dataset contains 1118633 training graphs, 69926 validation graphs, 209654 test graphs.
+Loading reference metrics.
+Validation reference metrics: {'Validity': 0.9522640580065133, 'Relaxed Validity': 1.0, 'Uniqueness': 0.9996173901538753, 'Novelty': 0.0, 'nc_max': 1, 'nc_mu': 1.0, 'cond_mae': -1.0, 'cond_val': -1.0, 'fcd': -1, 'molecular_metrics/C_dist': -0.06559085845947266, 'molecular_metrics/N_dist': 0.02706582099199295, 'molecular_metrics/O_dist': 0.028407223522663116, 'molecular_metrics/F_dist': 0.003597799688577652, 'molecular_metrics/B_dist': 1.5335477655753493e-05, 'molecular_metrics/Br_dist': 0.0004346688510850072, 'molecular_metrics/Cl_dist': 0.0021292995661497116, 'molecular_metrics/I_dist': 5.797375342808664e-05, 'molecular_metrics/P_dist': 0.0001441502245143056, 'molecular_metrics/S_dist': 0.0037146052345633507, 'molecular_metrics/Se_dist': 1.0513293091207743e-05, 'molecular_metrics/Si_dist': 1.3522374501917511e-05, 'molecular_metrics/bond_No bond_dist': -3.153085708618164e-05, 'molecular_metrics/bond_Single_dist': -1.5310943126678467e-05, 'molecular_metrics/bond_Double_dist': -1.4676712453365326e-05, 'molecular_metrics/bond_Triple_dist': 6.920890882611275e-08, 'molecular_metrics/bond_Aromatic_dist': 6.151944398880005e-05, 'molecular_metrics/valency_0_dist': 0.0, 'molecular_metrics/valency_1_dist': 2.074986696243286e-05, 'molecular_metrics/valency_2_dist': 0.28300800919532776, 'molecular_metrics/valency_3_dist': -0.0954388976097107, 'molecular_metrics/valency_4_dist': -0.18352964520454407, 'molecular_metrics/valency_5_dist': -0.004040498286485672}
+Test reference metrics: {'Validity': 0.9522640580065133, 'Relaxed Validity': 1.0, 'Uniqueness': 0.9996173901538753, 'Novelty': 0.0, 'nc_max': 1, 'nc_mu': 1.0, 'cond_mae': -1.0, 'cond_val': -1.0, 'fcd': -1, 'molecular_metrics/C_dist': -0.06559085845947266, 'molecular_metrics/N_dist': 0.02706582099199295, 'molecular_metrics/O_dist': 0.028407223522663116, 'molecular_metrics/F_dist': 0.003597799688577652, 'molecular_metrics/B_dist': 1.5335477655753493e-05, 'molecular_metrics/Br_dist': 0.0004346688510850072, 'molecular_metrics/Cl_dist': 0.0021292995661497116, 'molecular_metrics/I_dist': 5.797375342808664e-05, 'molecular_metrics/P_dist': 0.0001441502245143056, 'molecular_metrics/S_dist': 0.0037146052345633507, 'molecular_metrics/Se_dist': 1.0513293091207743e-05, 'molecular_metrics/Si_dist': 1.3522374501917511e-05, 'molecular_metrics/bond_No bond_dist': -3.153085708618164e-05, 'molecular_metrics/bond_Single_dist': -1.5310943126678467e-05, 'molecular_metrics/bond_Double_dist': -1.4676712453365326e-05, 'molecular_metrics/bond_Triple_dist': 6.920890882611275e-08, 'molecular_metrics/bond_Aromatic_dist': 6.151944398880005e-05, 'molecular_metrics/valency_0_dist': 0.0, 'molecular_metrics/valency_1_dist': 2.074986696243286e-05, 'molecular_metrics/valency_2_dist': 0.28300800919532776, 'molecular_metrics/valency_3_dist': -0.0954388976097107, 'molecular_metrics/valency_4_dist': -0.18352964520454407, 'molecular_metrics/valency_5_dist': -0.004040498286485672}
+max num nodes:  88
+min num nodes:  2
+Limit distribution of the classes | Nodes: tensor([7.4090e-01, 1.0693e-01, 1.1220e-01, 1.4213e-02, 6.0579e-05, 1.7171e-03,
+        8.4113e-03, 2.2902e-04, 5.6947e-04, 1.4673e-02, 4.1532e-05, 5.3416e-05]) | Edges: tensor([9.2526e-01, 3.6241e-02, 4.8489e-03, 1.6513e-04, 3.3489e-02])
+/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/nn/init.py:453: UserWarning: Initializing zero-element tensors is a no-op
+  warnings.warn("Initializing zero-element tensors is a no-op")
+TimeDistorter: train_distortion=polydec, sample_distortion=polydec
+RateMatrixDesigner: rdb=general, rdb_crit=dummy, eta=300, omega=0.1
+GPU available: True (cuda), used: True
+TPU available: False, using: 0 TPU cores
+IPU available: False, using: 0 IPUs
+HPU available: False, using: 0 HPUs
+[rank: 0] Global seed set to 0
+Initializing distributed: GLOBAL_RANK: 0, MEMBER: 1/1
+----------------------------------------------------------------------------------------------------
+distributed_backend=nccl
+All distributed processes registered. Starting with 1 processes
+----------------------------------------------------------------------------------------------------
+
+You are using a CUDA device ('NVIDIA H200 NVL') that has Tensor Cores. To properly utilize them, you should set `torch.set_float32_matmul_precision('medium' | 'high')` which will trade-off precision for performance. For more details, read https://pytorch.org/docs/stable/generated/torch.set_float32_matmul_precision.html#torch.set_float32_matmul_precision
+Restoring states from the checkpoint path at /home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt
+/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/lightning_fabric/utilities/cloud_io.py:51: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  return torch.load(f, map_location=map_location)  # type: ignore[arg-type]
+LOCAL_RANK: 0 - CUDA_VISIBLE_DEVICES: [3]
+Loaded model weights from the checkpoint at /home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt
+Starting test...
+wandb: Tracking run with wandb version 0.15.4
+wandb: W&B syncing is set to `offline` in this directory.  
+wandb: Run `wandb online` or set WANDB_MODE=online to enable cloud syncing.
+Starting to sample
+  0%|                                                      | 2/1000 [00:15<2:08:37,  7.73s/it]
+Error executing job with overrides: ['+experiment=guacamol', 'dataset=guacamol', 'general.test_only=/home/1team/swdj/1_Work/generative_models/defog/trained_models/guacamol.ckpt', 'general.gpus=1', 'general.wandb=offline', 'general.final_model_samples_to_generate=10000', 'train.batch_size=2560']
+Traceback (most recent call last):
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/main.py", line 251, in main
+    trainer.test(model, datamodule=datamodule, ckpt_path=cfg.general.test_only)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/trainer/trainer.py", line 737, in test
+    return call._call_and_handle_interrupt(
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/trainer/call.py", line 41, in _call_and_handle_interrupt
+    return trainer.strategy.launcher.launch(trainer_fn, *args, trainer=trainer, **kwargs)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/strategies/launchers/subprocess_script.py", line 91, in launch
+    return function(*args, **kwargs)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/trainer/trainer.py", line 780, in _test_impl
+    results = self._run(model, ckpt_path=ckpt_path)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/trainer/trainer.py", line 975, in _run
+    results = self._run_stage()
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/trainer/trainer.py", line 1011, in _run_stage
+    return self._evaluation_loop.run()
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/loops/utilities.py", line 177, in _decorator
+    return loop_run(self, *args, **kwargs)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/loops/evaluation_loop.py", line 122, in run
+    return self.on_run_end()
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/loops/evaluation_loop.py", line 244, in on_run_end
+    self._on_evaluation_epoch_end()
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/loops/evaluation_loop.py", line 326, in _on_evaluation_epoch_end
+    call._call_lightning_module_hook(trainer, hook_name)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/pytorch_lightning/trainer/call.py", line 140, in _call_lightning_module_hook
+    output = fn(*args, **kwargs)
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/graph_discrete_flow_model.py", line 245, in on_test_epoch_end
+    samples, labels = self.sample(
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/graph_discrete_flow_model.py", line 308, in sample
+    cur_samples, cur_labels = self.sample_batch(
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/graph_discrete_flow_model.py", line 556, in sample_batch
+    sampled_s, discrete_sampled_s = self.sample_p_zs_given_zt(
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/graph_discrete_flow_model.py", line 692, in sample_p_zs_given_zt
+    pred = self.forward(noisy_data, extra_data, node_mask)
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/graph_discrete_flow_model.py", line 457, in forward
+    return self.model(X, E, y, node_mask)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/nn/modules/module.py", line 1553, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/nn/modules/module.py", line 1562, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/models/transformer_model.py", line 344, in forward
+    X, E, y = layer(X, E, y, node_mask)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/nn/modules/module.py", line 1553, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/nn/modules/module.py", line 1562, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/models/transformer_model.py", line 81, in forward
+    newX, newE, new_y = self.self_attn(X, E, y, node_mask=node_mask)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/nn/modules/module.py", line 1553, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+  File "/home/1team/swdj/miniconda3/envs/defog/lib/python3.9/site-packages/torch/nn/modules/module.py", line 1562, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/1team/swdj/1_Work/generative_models/defog/DeFoG/src/models/transformer_model.py", line 196, in forward
+    Y = Y * (E1 + 1) + E2  # (bs, n, n, n_head, df)
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 18.17 GiB. GPU 0 has a total capacity of 139.80 GiB of which 6.41 GiB is free. Including non-PyTorch memory, this process has 133.38 GiB memory in use. Of the allocated memory 92.32 GiB is allocated by PyTorch, and 39.66 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
 
 Set the environment variable HYDRA_FULL_ERROR=1 for a complete stack trace.
+wandb: Waiting for W&B process to finish... (failed 1).
+wandb: You can sync this run to the cloud by running:
+wandb: wandb sync /home/1team/swdj/1_Work/generative_models/defog/DeFoG/outputs/2026-12-11/17-23-10-guacamol-guacamol/wandb/offline-run-20261211_172319-a9etg5k1
+wandb: Find logs at: ./wandb/offline-run-20261211_172319-a9etg5k1/logs
+[2026-12-11 17:24:00,871][urllib3.connectionpool][WARNING] - Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1147)'))': /api/4504800232407040/envelope/
+[2026-12-11 17:24:00,933][urllib3.connectionpool][WARNING] - Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1147)'))': /api/4504800232407040/envelope/
+[2026-12-11 17:24:00,990][urllib3.connectionpool][WARNING] - Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1147)'))': /api/4504800232407040/envelope/
+[2026-12-11 17:24:01,107][urllib3.connectionpool][WARNING] - Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1147)'))': /api/4504800232407040/envelope/
+[2026-12-11 17:24:01,162][urllib3.connectionpool][WARNING] - Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1147)'))': /api/4504800232407040/envelope/
+[2026-12-11 17:24:01,223][urllib3.connectionpool][WARNING] - Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1147)'))': /api/4504800232407040/envelope/
+[rank0]:[W1211 17:24:03.003794727 ProcessGroupNCCL.cpp:1168] Warning: WARNING: process group has NOT been destroyed before we destruct ProcessGroupNCCL. On normal program exit, the application should call destroy_process_group to ensure that any pending NCCL operations have finished in this process. In rare cases this process can exit before this point and block the progress of another member of the process group. This constraint has always been present,  but this warning has only been added since PyTorch 2.4 (function operator())
 (defog) [swdj@n075 src]$ 

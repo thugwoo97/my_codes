@@ -1,17 +1,15 @@
-CUDA_VISIBLE_DEVICES=3 python graphormer/evaluate/evaluate.py \
-    --user-dir ./graphormer \
-    --user-data-dir company_dataset \
-    --dataset-name company \
-    --task graph_prediction \
-    --criterion l1_loss \
-    --arch graphormer_base \
-    --num-classes 1 \
-    --encoder-layers 12 \
-    --encoder-embed-dim 768 \
-    --encoder-ffn-embed-dim 768 \
-    --encoder-attention-heads 32 \
-    --batch-size 16 \
-    --num-workers 0 \
-    --split test \
-    --metric mae \
-    --save-dir evaluation/GAP
+# Save prediction results
+result = pd.DataFrame({
+    "y_true": y_true.numpy(),
+    "y_pred": y_pred.numpy()
+})
+
+output_dir = Path("./results") / Path(args.save_dir).name
+output_dir.mkdir(parents=True, exist_ok=True)
+
+output_path = output_dir / f"{split}_predictions.csv"
+
+result.to_csv(output_path, index=False)
+
+print(f"Results saved to: {output_path}")
+print(f"MAE: {torch.abs(y_true - y_pred).mean().item():.6f}")

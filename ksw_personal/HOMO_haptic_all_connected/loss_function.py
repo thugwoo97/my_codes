@@ -22,14 +22,14 @@ class custom_loss:
             self.mean = torch.tensor(np.load(mean_path), dtype=torch.float, device=self.device)
             print(f'{db_dir}의 mean 사용')
         else:
-            self.mean = torch.tensor(mean.to(self.device), dtype = torch.float32)
+            self.mean = torch.as_tensor(mean, dtype = torch.float32, device = self.device)
 
         if std is None:
             std_path = os.path.join(db_dir, "std.npy")
             self.std = torch.tensor(np.load(std_path), dtype=torch.float, device=self.device)
             print(f'{db_dir}의 std 사용')
         else:
-            self.std = torch.tensor(std.to(self.device), dtype=torch.float32)
+            self.std = torch.as_tensor(std, dtype=torch.float32, device = self.device)
 
 
     def mae(self, output, label, purpose='train'):

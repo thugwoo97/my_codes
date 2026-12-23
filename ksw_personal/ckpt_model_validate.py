@@ -102,8 +102,8 @@ def validate_train_valid_test_score(model, device, train_loader, valid_loader, t
     test_r2 = r2_check(test_label, test_pred)
 
 
-    return {'train_label': train_label, 'train_pred': train_pred,
-            'valid_label': valid_label, 'valid_pred': valid_pred,
-            'test_label': test_label, 'test_pred': test_pred,}, {'train_mae': train_mae, "valid_mae": valid_mae, 'test_mae': test_mae,
+    return {'train_label': train_label, 'train_pred': train_pred, 'train_id' : train_id,
+            'valid_label': valid_label, 'valid_pred': valid_pred, 'valid_id' : valid_id,
+            'test_label': test_label, 'test_pred': test_pred, 'test_id' : test_id}, {'train_mae': train_mae, "valid_mae": valid_mae, 'test_mae': test_mae,
             'train_rmse': train_rmse, 'valid_rmse': valid_rmse, 'test_rmse': test_rmse,
             'train_r2': train_r2, 'valid_r2': valid_r2, 'test_r2':test_r2}
